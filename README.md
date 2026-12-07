@@ -71,3 +71,25 @@ end-to-end. Nessuna configurazione Dojo viene cambiata.
 Per sviluppo: esporta le variabili server prima di eseguire `npm run dev:api`,
 e avvia `npm run dev` in un secondo terminale. Apri `/admin/`.
 Test con Stripe simulato: `node --test tests/partner-admin.test.mjs`.
+
+## Area clienti: prova in tre rate
+
+`/clienti` è separata dall'admin e usa il login clienti già esistente su
+`api.davveroo.it`. Non crea un secondo archivio account e non usa Supabase.
+Usare solo account Davveroo dedicati al collaudo durante l'anteprima.
+
+Imposta sul server `EXPOPAY_CUSTOMER_ORIGIN` con l'origine HTTPS esatta
+(senza slash finale) e `EXPOPAY_CUSTOMER_SESSION_SECRET` con
+`openssl rand -hex 32`, distinto dai segreti admin. Per sviluppo locale senza
+Vercel l'origine può essere `http://localhost:5173`. La sessione cliente è
+separata da quella admin e il token Davveroo non viene esposto al browser.
+Per l'anteprima, mantieni Vercel Deployment Protection abilitata. Prima
+di esporre il login pubblicamente, applica rate limiting a questo endpoint.
+
+Il checkout usa esclusivamente `STRIPE_SECRET_KEY` **di test** e richiede
+Klarna abilitata in test. L'ordine dimostrativo di 99,90 € è definito dal server.
+Le tre rate sono indicative; Klarna mostra al cliente le opzioni idonee.
+Il sito non raccoglie carte e non addebita, non applica commissioni,
+non accredita partner e non attiva vendite reali. Per il live servono un ordine
+reale associato all'utente, il conto Stripe Connect del venditore, riconciliazione
+su webhook e collaudo del provider. Non basta sostituire la chiave test con una live.

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Area clienti | ExpoPay</title>
+  <script type="module" src="./customer-portal.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">ExpoPay<span> / Dojo</span></a>
+    <div class="top-actions"><span class="badge">Anteprima · Test</span><button type="button" class="quiet" id="logout" hidden>Esci</button></div>
+  </header>
+  <main>
+    <div class="heading">
+      <p class="eyebrow">Area clienti</p>
+      <h1>Paga in 3 rate</h1>
+      <p>Accedi con il tuo account cliente Davveroo e prova il checkout rateale.</p>
+    </div>
+    <p id="message" aria-live="polite" class="notice" hidden></p>
+    <div class="layout">
+      <section id="login-panel" class="card" hidden aria-labelledby="access-title">
+        <h2 id="access-title">Accedi al tuo account</h2>
+        <form id="login">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" maxlength="254" required autocomplete="username">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" maxlength="256" required autocomplete="current-password">
+          <button type="submit">Accedi</button>
+        </form>
+      </section>
+      <section class="card" aria-labelledby="example-title">
+        <div class="section-head"><h2 id="example-title">Un esempio di 3 rate</h2><span class="badge">Ordine di prova</span></div>
+        <p>Totale di esempio: <strong>99,90 €</strong></p>
+        <ol class="schedule">
+          <li><span>1ª rata</span><strong>33,30 €</strong></li>
+          <li><span>2ª rata</span><strong>33,30 €</strong></li>
+          <li><span>3ª rata</span><strong>33,30 €</strong></li>
+        </ol>
+        <p class="fineprint">È una simulazione, non un’offerta. Klarna decide le opzioni e le condizioni mostrate al checkout. Non usare dati di pagamento reali in test.</p>
+        <form id="checkout" hidden>
+          <label class="check"><input type="checkbox" name="confirm" required> Voglio continuare in modalità test, senza addebiti reali.</label>
+          <button type="submit">Apri checkout di prova</button>
+        </form>
+        <p id="stripe-off" class="fineprint" hidden>Checkout non disponibile: Stripe di test non è ancora configurato.</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
