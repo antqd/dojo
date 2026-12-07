@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import process from "node:process";
+import { accountPattern, asPayment, feeCents, makeKlarnaSession, normalizedEmail, stripeKey, validEmail } from "../server/expopay-klarna.js";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 const sessionSeconds = 3600;
@@ -14,8 +15,7 @@ function settings(env) {
     if ((!local && url.protocol !== "https:") || url.origin !== env.EXPOPAY_ADMIN_ORIGIN) return;
     const { EXPOPAY_ADMIN_ACCESS_CODE: code, EXPOPAY_ADMIN_SESSION_SECRET: secret } = env;
     if (!/^[0-9a-f]{64}$/.test(code ?? "") || !/^[0-9a-f]{64}$/.test(secret ?? "") || code === secret) return;
-    const key = (env.STRIPE_SECRET_KEY || "").trim();
-    return { origin: url.origin, local, code, secret, stripeKey: /^(sk|rk)_test_[a-zA-Z0-9]+$/.test(key) ? key : "" };
+    return { origin: url.origin, local, code, secret, stripeKey: stripeKey(env), checkoutEnabled: env.EXPOPAY_CUSTOMER_ORIGIN === url.origin };
   } catch {
     return undefined;
   }
@@ -54,6 +54,7 @@ const partnerSummary = (account) => ({
   name: account.metadata?.expopay_partner_name || account.business_profile?.name || "",
   email: account.email || "",
   country: account.country || "",
+  checkoutReady: account.charges_enabled === true && account.capabilities?.transfers === "active",
   status: account.charges_enabled && account.payouts_enabled ? "active" : account.details_submitted ? "verification" : "pending",
 });
 
@@ -136,7 +137,28 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
     try {
       if (req.method === "GET") {
         const partners = await listPartners(request, cfg.stripeKey);
-        return response(res, 200, { configured: true, partners: partners.map(partnerSummary) });
+        return response(res, 200, { configured: true, checkoutEnabled: cfg.checkoutEnabled, partners: partners.map(partnerSummary) });
+      }
+      if (["create-payment", "list-payments"].includes(body.action)) {
+        if (!cfg.checkoutEnabled) return response(res, 503, { error: "Configura l’area clienti sullo stesso dominio dell’admin." });
+        const stripe = stripeFetch.bind(null, request);
+        if (body.action === "list-payments") {
+          const recent = await stripe(cfg.stripeKey, "checkout/sessions?limit=100");
+          if (!Array.isArray(recent.data)) throw new Error("Invalid Stripe list");
+          return response(res, 200, { payments: recent.data.map((item) => asPayment(item, cfg.origin)).filter(Boolean), partial: recent.has_more === true });
+        }
+        const { amountCents, partnerId, idempotency } = body;
+        const description = typeof body.description === "string" ? body.description.trim() : "";
+        const email = normalizedEmail(body.email);
+        if (!Number.isSafeInteger(amountCents) || amountCents < 100 || amountCents > 450000 || feeCents(amountCents) >= amountCents ||
+            !validEmail(email) || description.length < 2 || description.length > 120 || !accountPattern.test(partnerId || "") ||
+            !/^[a-f0-9-]{36}$/.test(idempotency || "") || body.confirmed !== true) {
+          return response(res, 400, { error: "Controlla importo, descrizione, partner, email e conferma della modalità test." });
+        }
+        const payment = await makeKlarnaSession(stripe, {key:cfg.stripeKey, origin:cfg.origin, business:partnerId, amount:amountCents, description, email, idempotency});
+        return payment
+          ? response(res, 201, { payment })
+          : response(res, 422, { error: "Il conto Connect del partner non è abilitato a ricevere questo pagamento." });
       }
       if (body.action !== "create") return response(res, 400, { error: "Azione non valida." });
       const name = typeof body.name === "string" ? body.name.trim() : "";
@@ -157,6 +179,8 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
         country: "IT",
         email,
         "business_profile[name]": name,
+        "capabilities[card_payments][requested]": "true",
+        "capabilities[transfers][requested]": "true",
         "metadata[expopay_source]": source,
         "metadata[expopay_partner_key]": key,
         "metadata[expopay_partner_name]": name,

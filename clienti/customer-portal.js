@@ -5,6 +5,13 @@ const byId = (id) => document.getElementById(id);
 const login = byId("login");
 const checkout = byId("checkout");
 const logout = byId("logout");
+const currentUrl = new URL(window.location.href);
+const paymentId = currentUrl.searchParams.get("pagamento");
+const cancelled = currentUrl.searchParams.get("esito") === "annullato";
+const money = new Intl.NumberFormat("it-IT", {style:"currency",currency:"EUR"});
+const statusText = { paid:"Pagamento di test confermato da Stripe. Nessun addebito reale.",
+  pending:"Pagamento non ancora completato.", processing:"Pagamento in verifica. Attendi la conferma di Stripe.",
+  expired:"Link scaduto. Chiedi un nuovo link al partner." };
 
 function notice(value = "", isError = false) {
   const node = byId("message");
@@ -28,31 +35,48 @@ async function api(body) {
 function showSession(signedIn, canCheckout = false, canLogin = true) {
   logout.hidden = !signedIn;
   byId("login-panel").hidden = signedIn || !canLogin;
-  checkout.hidden = !signedIn || !canCheckout;
+  checkout.hidden = true;
+  byId("order").hidden = true;
+  byId("order-empty").hidden = false;
   byId("stripe-off").hidden = !signedIn || canCheckout;
+}
+function renderPayment(payment) {
+  byId("order").hidden = false;
+  byId("order-empty").hidden = true;
+  byId("order-description").textContent = payment.description;
+  byId("order-merchant").textContent = payment.merchant;
+  byId("order-total").textContent = money.format(payment.amountCents / 100);
+  byId("order-status").textContent = statusText[payment.status] || "Stato non disponibile.";
+  const base = Math.floor(payment.amountCents / 3);
+  const schedule = byId("schedule");
+  schedule.replaceChildren();
+  [base, base, payment.amountCents - 2*base].forEach((value,i)=>{
+    const line=document.createElement("li");
+    const label=document.createElement("span");
+    const total=document.createElement("strong");
+    label.textContent=`${i+1}ª rata`;
+    total.textContent=money.format(value/100);
+    line.append(label,total);
+    schedule.append(line);
+  });
+  checkout.hidden = payment.status !== "pending";
 }
 async function refresh() {
   try {
     const session = await api();
     showSession(true, session.checkoutEnabled === true);
-    const url = new URL(window.location.href);
-    const status = url.searchParams.get("esito");
-    const id = url.searchParams.get("session_id");
-    if (status === "ritorno" && id) {
-      window.history.replaceState(null, "", url.pathname);
-      try {
-        const result = await api({ action: "status", sessionId: id });
-        notice(result.paid ? "Pagamento di test confermato da Stripe. Nessun addebito reale." : "Stripe non ha ancora confermato il pagamento di test.");
-      } catch (error) { notice(error.message, true); }
-    } else if (status === "annullato") {
-      window.history.replaceState(null, "", url.pathname);
-      notice("Checkout di prova annullato.");
+    if (session.checkoutEnabled && paymentId) {
+      try { renderPayment((await api({action:"status",sessionId:paymentId})).payment); notice(); }
+      catch (error) { notice(error.message,true); }
+    } else if (cancelled) {
+      notice("Checkout annullato. Per riprovare riapri il link del partner.");
     }
   } catch (error) {
     showSession(false, false, error.status === 401);
     if (error.status !== 401) notice(error.message, true);
   }
 }
+byId("refresh-order").addEventListener("click", () => void refresh());
 login.addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = login.querySelector("button");
@@ -84,7 +108,7 @@ checkout.addEventListener("submit", async (event) => {
   button.disabled = true;
   notice();
   try {
-    const value = await api({ action: "checkout", confirmed: new FormData(checkout).get("confirm") === "on" });
+    const value = await api({ action: "checkout", sessionId: paymentId, confirmed: new FormData(checkout).get("confirm") === "on" });
     window.location.assign(value.url);
   } catch (error) {
     if (error.status === 401) showSession(false);

@@ -52,7 +52,7 @@ Variables) le voci di `.env.example`:
   **diversi**, generati con `openssl rand -hex 32` una volta per ciascuna voce.
   Il primo è il codice d'accesso da conservare nel password manager; il secondo
   non va condiviso. Ruotarli revoca le sessioni già emesse.
-- `STRIPE_SECRET_KEY`: chiave server del progetto **Stripe Connect in test**.
+- `EXPOPAY_STRIPE_SECRET_KEY`: chiave server del progetto **Stripe Connect in test**.
   Se usi una chiave con permessi limitati, autorizza lettura e creazione dei
   conti connessi. Non inserire mai chiavi in chat, nel repo o in variabili
   `VITE_*`. L'area è disabilitata finché l'accesso non è configurato e non
@@ -86,10 +86,23 @@ separata da quella admin e il token Davveroo non viene esposto al browser.
 Per l'anteprima, mantieni Vercel Deployment Protection abilitata. Prima
 di esporre il login pubblicamente, applica rate limiting a questo endpoint.
 
-Il checkout usa esclusivamente `STRIPE_SECRET_KEY` **di test** e richiede
-Klarna abilitata in test. L'ordine dimostrativo di 99,90 € è definito dal server.
-Le tre rate sono indicative; Klarna mostra al cliente le opzioni idonee.
-Il sito non raccoglie carte e non addebita, non applica commissioni,
-non accredita partner e non attiva vendite reali. Per il live servono un ordine
-reale associato all'utente, il conto Stripe Connect del venditore, riconciliazione
-su webhook e collaudo del provider. Non basta sostituire la chiave test con una live.
+Il checkout usa esclusivamente `EXPOPAY_STRIPE_SECRET_KEY` **di test**
+e richiede Klarna abilitata. Non legge la chiave DavverooPay e non
+accetta chiavi live. Genera un pagamento dal pannello `/admin`: scegli
+un conto Connect creato nel progetto ExpoPay, già abilitato agli incassi
+e ai trasferimenti, poi inserisci importo, causale ed email cliente. La
+chiave di prova deve poter leggere e creare conti e sessioni Checkout.
+Configura entrambi gli accessi sulla stessa origine.
+
+ExpoPay replica il flusso DavverooPay: link o QR, checkout Stripe con
+Klarna come unico metodo, Connect destination charge con commissione
+calcolata come in DavverooPay (5,99% arrotondato ai centesimi + 0,40 €),
+rientro e stato letto da Stripe. Condividi il link ExpoPay, non quello
+Stripe: si apre solo con l’account Davveroo associato. Stripe conserva
+le sessioni; non vengono scritti ordini sul database DavverooPay.
+Le tre rate sono indicative; Klarna decide le opzioni effettive.
+Non vengono inviati automaticamente link o email.
+
+Prima del rilascio live servono collaudo con chiave test, onboarding Connect,
+configurazione commerciale, webhook per riconciliazione/ascolto degli eventi
+e verifica di accesso/limiti. Non basta sostituire la chiave di test con una live.

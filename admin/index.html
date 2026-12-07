@@ -53,6 +53,27 @@
         <p id="summary">Caricamento…</p>
         <ul id="partners"></ul>
       </section>
+      <section id="payments-admin" class="card payment-card" aria-labelledby="payments-title" hidden>
+        <div class="section-head"><h2 id="payments-title">Pagamenti Klarna</h2><button id="refresh-payments" type="button" class="quiet">Aggiorna stati</button></div>
+        <p>Genera un link di prova da condividere con il cliente. L’importo è fissato dal partner e il cliente deve accedere con l’email indicata.</p>
+        <form id="payment-form">
+          <fieldset id="payment-fields" disabled>
+            <label for="partner">Partner</label><select id="partner" name="partner" required></select>
+            <label for="payment-description">Descrizione</label><input id="payment-description" name="description" maxlength="120" minlength="2" required>
+            <label for="payment-amount">Importo totale (€)</label><input id="payment-amount" name="amount" inputmode="decimal" placeholder="99,90" maxlength="8" required>
+            <label for="payment-email">Email account Davveroo del cliente</label><input id="payment-email" name="email" type="email" maxlength="254" required>
+            <label class="check"><input type="checkbox" name="confirm" required> Crea link in modalità test, senza addebiti reali</label>
+            <button type="submit">Genera link di pagamento</button>
+          </fieldset>
+        </form>
+        <div id="payment-link-panel" hidden>
+          <label for="payment-link">Link per il cliente</label><input id="payment-link" type="url" readonly>
+          <button id="copy-payment" type="button" class="quiet">Copia link</button>
+          <img id="payment-qr" width="160" height="160" alt="QR code del link cliente" hidden>
+        </div>
+        <p id="payments-summary" aria-live="polite"></p>
+        <ul id="payment-list"></ul>
+      </section>
     </div>
   </main>
 </body>

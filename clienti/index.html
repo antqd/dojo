@@ -30,20 +30,22 @@
           <button type="submit">Accedi</button>
         </form>
       </section>
-      <section class="card" aria-labelledby="example-title">
-        <div class="section-head"><h2 id="example-title">Un esempio di 3 rate</h2><span class="badge">Ordine di prova</span></div>
-        <p>Totale di esempio: <strong>99,90 €</strong></p>
-        <ol class="schedule">
-          <li><span>1ª rata</span><strong>33,30 €</strong></li>
-          <li><span>2ª rata</span><strong>33,30 €</strong></li>
-          <li><span>3ª rata</span><strong>33,30 €</strong></li>
-        </ol>
-        <p class="fineprint">È una simulazione, non un’offerta. Klarna decide le opzioni e le condizioni mostrate al checkout. Non usare dati di pagamento reali in test.</p>
+      <section class="card" aria-labelledby="order-title">
+        <div class="section-head"><h2 id="order-title">Il tuo pagamento</h2><span class="badge">Solo Klarna · Test</span></div>
+        <p id="order-empty">Apri il link o scansiona il QR del partner, poi accedi con l’email indicata.</p>
+        <div id="order" hidden>
+          <p><strong id="order-description"></strong><br><span id="order-merchant"></span></p>
+          <p>Importo totale: <strong id="order-total"></strong></p>
+          <ol class="schedule" id="schedule"></ol>
+          <p class="fineprint">Le tre rate sono indicative. Klarna mostra al checkout le opzioni effettivamente disponibili. Non usare dati di pagamento reali in test.</p>
+          <p id="order-status" aria-live="polite"></p>
+          <button type="button" class="quiet" id="refresh-order">Aggiorna stato</button>
+        </div>
         <form id="checkout" hidden>
-          <label class="check"><input type="checkbox" name="confirm" required> Voglio continuare in modalità test, senza addebiti reali.</label>
-          <button type="submit">Apri checkout di prova</button>
+          <label class="check"><input type="checkbox" name="confirm" required> Continua al checkout Klarna di test, senza addebiti reali.</label>
+          <button type="submit">Vai al checkout Klarna</button>
         </form>
-        <p id="stripe-off" class="fineprint" hidden>Checkout non disponibile: Stripe di test non è ancora configurato.</p>
+        <p id="stripe-off" class="fineprint" hidden>Checkout non disponibile: Stripe ExpoPay di test non è ancora configurato.</p>
       </section>
     </div>
   </main>

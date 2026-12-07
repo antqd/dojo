@@ -1,12 +1,11 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import process from "node:process";
+import { asPayment, customerRef, normalizedEmail, sessionIdPattern, stripeCheckoutUrl, stripeKey, validEmail } from "../server/expopay-klarna.js";
 
 const ttl = 1800;
 const authUrl = "https://api.davveroo.it/api/auth/login";
-const price = 9990;
 const stripeBase = "https://api.stripe.com/v1/checkout/sessions";
-const unit = (value) => createHash("sha256").update(value).digest("base64url");
 
 function config(env) {
   try {
@@ -15,9 +14,7 @@ function config(env) {
     const local = !env.VERCEL && url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
     if (url.origin !== origin || (!local && url.protocol !== "https:") || !/^[0-9a-f]{64}$/.test(secret || "") ||
         secret === env.EXPOPAY_ADMIN_SESSION_SECRET || secret === env.EXPOPAY_ADMIN_ACCESS_CODE) return;
-    const stripe = env.STRIPE_SECRET_KEY || "";
-    return { origin, secret, name: local ? "expopay_customer_local" : "__Host-expopay_customer", local,
-      stripe: /^(sk|rk)_test_[a-zA-Z0-9]+$/.test(stripe) ? stripe : "" };
+    return { origin, secret, name: local ? "expopay_customer_local" : "__Host-expopay_customer", local, stripe: stripeKey(env) };
   } catch { return undefined; }
 }
 
@@ -47,13 +44,6 @@ const authErrors = {
   email_not_verified: "Conferma l’email nel messaggio di registrazione Davveroo, poi riprova.",
 };
 
-function checkoutUrl(value) {
-  try {
-    const url = new URL(value);
-    return url.origin === "https://checkout.stripe.com" && url.pathname.startsWith("/c/pay/cs_test_") ? url.href : null;
-  } catch { return null; }
-}
-
 export function createCustomerPortal({ env = process.env, request = globalThis.fetch, now = Date.now } = {}) {
   return async (req, res) => {
     res.removeHeader("Access-Control-Allow-Origin");
@@ -64,7 +54,7 @@ export function createCustomerPortal({ env = process.env, request = globalThis.f
 
     const session = getSession(req, cfg, now);
     if (req.method === "GET") return session
-      ? json(res, 200, { checkoutEnabled: Boolean(cfg.stripe), amountCents: price })
+      ? json(res, 200, { checkoutEnabled: Boolean(cfg.stripe) })
       : json(res, 401, { error: "Accedi per continuare." });
     if (req.method !== "POST") {
       res.setHeader("Allow", "GET, POST");
@@ -85,9 +75,9 @@ export function createCustomerPortal({ env = process.env, request = globalThis.f
         return json(res, 200, { ok: true });
       }
       if (body.action === "login") {
-        const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        const email = normalizedEmail(body.email);
         const password = typeof body.password === "string" ? body.password : "";
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !password || password.length > 256)
+        if (!validEmail(email) || !password || password.length > 256)
           return json(res, 400, { error: "Inserisci email e password del tuo account Davveroo." });
         const upstream = await readJson(request, authUrl, {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }),
@@ -98,51 +88,34 @@ export function createCustomerPortal({ env = process.env, request = globalThis.f
         if (!upstream.ok || data?.ok !== true) return json(res, 401, { error: authErrors[data?.error] || "Email o password non valide." });
         const id = data?.user?.id;
         if (!(typeof id === "string" || Number.isSafeInteger(id)) || !String(id).trim() ||
-            !Array.isArray(data?.user?.roles) || !data.user.roles.includes("customer")) {
+            normalizedEmail(data?.user?.email) !== email || !Array.isArray(data?.user?.roles) || !data.user.roles.includes("customer")) {
           return json(res, 403, { error: "Serve un account cliente Davveroo." });
         }
-        const value = `${Math.floor(now() / 1000) + ttl}.${unit(String(id))}.${randomBytes(16).toString("hex")}`;
+        const value = `${Math.floor(now() / 1000) + ttl}.${customerRef(email)}.${randomBytes(16).toString("hex")}`;
         res.setHeader("Set-Cookie", makeCookie(cfg, `${value}.${sign(cfg, value)}`, ttl));
         return json(res, 200, { ok: true });
       }
       if (!session) return json(res, 401, { error: "Accedi per continuare." });
       if (!cfg.stripe) return json(res, 503, { error: "Stripe di test non configurato." });
       const headers = { Authorization: `Bearer ${cfg.stripe}` };
-      if (body.action === "checkout") {
-        if (body.confirmed !== true) return json(res, 400, { error: "Conferma che vuoi aprire il checkout di prova." });
-        const fields = new URLSearchParams({
-          mode: "payment",
-          locale: "it",
-          billing_address_collection: "required",
-          "payment_method_types[0]": "klarna",
-          "line_items[0][price_data][currency]": "eur",
-          "line_items[0][price_data][product_data][name]": "ExpoPay • Ordine di prova",
-          "line_items[0][price_data][unit_amount]": String(price),
-          "line_items[0][quantity]": "1",
-          client_reference_id: session.sub,
-          "metadata[source]": "expopay-customer-test",
-          success_url: `${cfg.origin}/clienti?esito=ritorno&session_id={CHECKOUT_SESSION_ID}`,
-          cancel_url: `${cfg.origin}/clienti?esito=annullato`,
-        });
-        const upstream = await readJson(request, stripeBase, { method: "POST",
-          headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `expopay-demo-${session.nonce}` },
-          body: fields });
-        const data = await upstream.json();
-        const url = checkoutUrl(data?.url);
-        if (!upstream.ok || data?.livemode !== false || !url) throw new Error();
-        return json(res, 200, { url });
-      }
-      if (body.action === "status") {
-        if (typeof body.sessionId !== "string" || !/^cs_test_[a-zA-Z0-9]{10,150}$/.test(body.sessionId))
-          return json(res, 400, { error: "Riferimento checkout di test non valido." });
+      if (body.action === "checkout" || body.action === "status") {
+        if (typeof body.sessionId !== "string" || !sessionIdPattern.test(body.sessionId))
+          return json(res, 400, { error: "Link di pagamento non valido." });
         const upstream = await readJson(request, `${stripeBase}/${body.sessionId}`, { headers });
         const data = await upstream.json();
-        if (upstream.status === 404 || (upstream.ok && (data?.livemode !== false ||
-            data?.client_reference_id !== session.sub || data?.metadata?.source !== "expopay-customer-test"))) {
-          return json(res, 404, { error: "Checkout di test non trovato per questo account." });
-        }
+        if (upstream.status === 404) return json(res, 404, { error: "Pagamento non trovato per questo account." });
         if (!upstream.ok) throw new Error();
-        return json(res, 200, { paid: data.payment_status === "paid" });
+        const payment = asPayment(data, cfg.origin);
+        if (!payment || data.id !== body.sessionId || data.client_reference_id !== session.sub) {
+          return json(res, 404, { error: "Pagamento non trovato per questo account." });
+        }
+        if (body.action === "status") return json(res, 200, { payment: {
+          amountCents: payment.amountCents, description: payment.description, merchant: payment.merchant, status: payment.status,
+        } });
+        if (body.confirmed !== true) return json(res, 400, { error: "Conferma di voler aprire il checkout di test." });
+        const url = stripeCheckoutUrl(data.url);
+        if (payment.status !== "pending" || !url) return json(res, 409, { error: "Il checkout non è più aperto. Aggiorna lo stato." });
+        return json(res, 200, { url });
       }
       return json(res, 400, { error: "Azione non valida." });
     } catch {

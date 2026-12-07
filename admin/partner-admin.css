@@ -33,3 +33,8 @@ li p{font-size:.82rem;margin:4px 0}
 li .status{margin-inline-start:.55rem}
 @media (max-width:695px){.layout{grid-template-columns:1fr}}
 @media (max-width:380px){.top{padding-inline:10px}.top-actions{gap:4px}.badge{padding-inline:5px}.brand{font-size:1.1rem}}
+
+.payment-card{grid-column:1/-1}
+#payment-link-panel{display:grid;justify-items:start;gap:8px;margin:18px 0}
+#payment-link{width:min(100%,520px)}
+select{width:100%;border:1px solid #9aad9e;border-radius:10px;padding:.64rem .7rem;font:inherit;color:inherit;background:white}
