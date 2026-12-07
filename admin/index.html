@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Area partner | ExpoPay</title>
+  <script type="module" src="./partner-admin.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">ExpoPay<span> / Dojo</span></a>
+    <div class="top-actions">
+      <span class="badge">Ambiente di test</span>
+      <button id="logout" type="button" class="quiet" hidden>Esci</button>
+    </div>
+  </header>
+  <main>
+    <div class="heading">
+      <p class="eyebrow">Area riservata</p>
+      <h1>Gestione partner</h1>
+      <p>Registra esercenti e verifica lo stato del loro conto Stripe Connect.</p>
+    </div>
+    <p id="message" aria-live="polite" class="notice" hidden></p>
+    <section id="login-panel" class="card narrow" aria-labelledby="access-title" hidden>
+      <h2 id="access-title">Accesso amministratore</h2>
+      <form id="login">
+        <label for="admin-email">Email</label>
+        <input id="admin-email" name="admin-email" type="email" maxlength="254" required autocomplete="username">
+        <label for="code">Password</label>
+        <input id="code" name="code" type="password" maxlength="64" required autocomplete="current-password">
+        <button type="submit">Accedi</button>
+      </form>
+    </section>
+    <div id="panel" class="layout" hidden>
+      <section class="card" aria-labelledby="register-title">
+        <h2 id="register-title">Nuovo partner</h2>
+        <p>Verrà creato un conto Stripe Express italiano in modalità test. Non partono pagamenti o inviti.</p>
+        <form id="partner-form">
+          <fieldset id="partner-fields" disabled>
+            <label for="name">Ragione sociale</label>
+            <input id="name" name="name" required minlength="2" maxlength="120" autocomplete="organization">
+            <label for="email">Email del referente</label>
+            <input id="email" name="email" type="email" required maxlength="254" autocomplete="email">
+            <label class="check"><input name="confirm" type="checkbox" required> Confermo la creazione del conto di test</label>
+            <button type="submit">Registra partner</button>
+          </fieldset>
+        </form>
+      </section>
+      <section class="card" aria-labelledby="list-title">
+        <div class="section-head">
+          <h2 id="list-title">Partner registrati</h2>
+          <button id="reload" type="button" class="quiet">Aggiorna</button>
+        </div>
+        <p id="summary">Caricamento…</p>
+        <ul id="partners"></ul>
+      </section>
+      <section id="payments-admin" class="card payment-card" aria-labelledby="payments-title" hidden>
+        <div class="section-head"><h2 id="payments-title">Pagamenti Klarna</h2><button id="refresh-payments" type="button" class="quiet">Aggiorna stati</button></div>
+        <p>Genera un link di prova da condividere con il cliente. L’importo è fissato dal partner e il cliente deve accedere con l’email indicata.</p>
+        <form id="payment-form">
+          <fieldset id="payment-fields" disabled>
+            <label for="partner">Partner</label><select id="partner" name="partner" required></select>
+            <label for="payment-description">Descrizione</label><input id="payment-description" name="description" maxlength="120" minlength="2" required>
+            <label for="payment-amount">Importo totale (€)</label><input id="payment-amount" name="amount" inputmode="decimal" placeholder="99,90" maxlength="8" required>
+            <label for="payment-email">Email account Davveroo del cliente</label><input id="payment-email" name="email" type="email" maxlength="254" required>
+            <label class="check"><input type="checkbox" name="confirm" required> Crea link in modalità test, senza addebiti reali</label>
+            <button type="submit">Genera link di pagamento</button>
+          </fieldset>
+        </form>
+        <div id="payment-link-panel" hidden>
+          <label for="payment-link">Link per il cliente</label><input id="payment-link" type="url" readonly>
+          <button id="copy-payment" type="button" class="quiet">Copia link</button>
+          <img id="payment-qr" width="160" height="160" alt="QR code del link cliente" hidden>
+        </div>
+        <p id="payments-summary" aria-live="polite"></p>
+        <ul id="payment-list"></ul>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

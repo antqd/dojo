@@ -1,3 +1,4 @@
+/* global __EXPOPAY_SHOW_CUSTOMER_LINK__ */
 // App.jsx
 import React, { useRef, useState } from "react";
 import { gsap } from "gsap";
@@ -105,6 +106,9 @@ export default function App() {
 
           {/* NAV DESKTOP */}
           <div className="hidden md:flex items-center gap-6 text-sm">
+            {__EXPOPAY_SHOW_CUSTOMER_LINK__ && (<a href="/clienti" className="whitespace-nowrap rounded-full px-3 py-2 font-semibold text-[#0B2B23] hover:bg-black/5">
+              Area clienti
+            </a>)}
             <Link
               to="/comparazione-estratto-ai"
               className="inline-flex items-center gap-2 rounded-full bg-[#1D4ED8] px-4 py-2 text-white text-sm font-medium shadow hover:brightness-110"
@@ -342,6 +346,9 @@ export default function App() {
         {isMobileOpen && (
           <div className="md:hidden border-t border-black/5 bg-white/95 backdrop-blur">
             <nav className="mx-auto max-w-6xl px-4 py-3 flex flex-col gap-1 text-sm text-[#0B2B23]">
+              {__EXPOPAY_SHOW_CUSTOMER_LINK__ && (<a href="/clienti" className="py-2 font-semibold" onClick={closeAllMenus}>
+                Area clienti
+              </a>)}
               <Link
                 to="/comparazione-estratto-ai"
                 className="py-2 font-medium"

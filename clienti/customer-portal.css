@@ -1,0 +1,6 @@
+.layout:has(> [hidden]){grid-template-columns:minmax(0,630px)}
+.schedule{list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0}
+.schedule li{display:grid;gap:4px;padding:11px 6px;text-align:center;border:1px solid #d5e0d8;border-radius:12px;background:#f7faf4}
+.schedule li span,.fineprint{font-size:.84rem}
+.schedule strong{white-space:nowrap;font-size:clamp(.84rem,3vw,1.05rem)}
+.section-head{flex-wrap:wrap}
