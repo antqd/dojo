@@ -35,3 +35,39 @@ Opzionali:
 ### Sicurezza
 
 Non inserire mai la chiave OpenAI nel frontend React. La chiamata verso OpenAI deve passare sempre dal backend/serverless.
+
+## Area partner ExpoPay / Dojo
+
+La pagina `/admin` è separata dal sito pubblico. L'API controlla sempre la
+sessione prima di leggere o creare partner. I partner sono salvati come conti
+Stripe Connect Express italiani, con metadati ExpoPay. L'elenco rilegge gli
+stati da Stripe; non serve un database aggiuntivo per questa prima versione.
+
+Configura **solo lato server** (Vercel → Project Settings → Environment
+Variables) le voci di `.env.example`:
+
+- `EXPOPAY_ADMIN_ORIGIN`: origine HTTPS esatta della pagina admin, senza slash
+  finale. Per sviluppo locale senza Vercel puoi usare `http://localhost:5173`.
+- `EXPOPAY_ADMIN_ACCESS_CODE` e `EXPOPAY_ADMIN_SESSION_SECRET`: due valori
+  **diversi**, generati con `openssl rand -hex 32` una volta per ciascuna voce.
+  Il primo è il codice d'accesso da conservare nel password manager; il secondo
+  non va condiviso. Ruotarli revoca le sessioni già emesse.
+- `STRIPE_SECRET_KEY`: chiave server del progetto **Stripe Connect in test**.
+  Se usi una chiave con permessi limitati, autorizza lettura e creazione dei
+  conti connessi. Non inserire mai chiavi in chat, nel repo o in variabili
+  `VITE_*`. L'area è disabilitata finché l'accesso non è configurato e non
+  accetta chiavi live. Rilascia una nuova build dopo aver impostato le variabili.
+
+Apri `/admin`, accedi e inserisci ragione sociale ed email. Usa solo dati
+fittizi in test. L'API riutilizza il partner se l'email è già registrata e usa
+anche una chiave di idempotenza Stripe. Non invia link o email, non raccoglie
+documenti e non effettua addebiti. La creazione del conto non equivale al
+completamento di onboarding/KYC. Prima di introdurre un flusso di onboarding
+per i partner serve un accesso dedicato per il titolare del conto, oppure una
+procedura gestita dal team in Stripe. Prima di abilitare l'uso live, definire
+ruoli, permessi, tipo di conto/commissioni e procedura Stripe, quindi collaudare
+end-to-end. Nessuna configurazione Dojo viene cambiata.
+
+Per sviluppo: esporta le variabili server prima di eseguire `npm run dev:api`,
+e avvia `npm run dev` in un secondo terminale. Apri `/admin/`.
+Test con Stripe simulato: `node --test tests/partner-admin.test.mjs`.
