@@ -5,6 +5,7 @@ import { createPartnerAdmin } from "../api/partner-admin.js";
 const origin = "https://expopay.test";
 const env = {
   EXPOPAY_ADMIN_ORIGIN: origin,
+  EXPOPAY_ADMIN_EMAIL: "admin@example.test",
   EXPOPAY_ADMIN_ACCESS_CODE: "a1".repeat(32),
   EXPOPAY_ADMIN_SESSION_SECRET: "ab".repeat(32),
   EXPOPAY_STRIPE_SECRET_KEY: "sk_test_mockKey",
@@ -23,7 +24,7 @@ async function invoke(handler, { method = "GET", cookie, body, requestOrigin = o
 }
 
 async function signIn(handler) {
-  const login = await invoke(handler, { method: "POST", body: { action: "login", code: env.EXPOPAY_ADMIN_ACCESS_CODE } });
+  const login = await invoke(handler, { method: "POST", body: { action: "login", email: env.EXPOPAY_ADMIN_EMAIL, code: env.EXPOPAY_ADMIN_ACCESS_CODE } });
   assert.equal(login.status, 200);
   assert.match(login.headers["set-cookie"], /^__Host-expopay_admin=/);
   assert.match(login.headers["set-cookie"], /Path=\/; Max-Age=3600; HttpOnly; SameSite=Strict; Secure$/);
@@ -35,8 +36,9 @@ test("missing admin configuration fails closed; login and API require a valid se
   assert.equal((await invoke(off)).status, 503);
   const admin = createPartnerAdmin({ env, now: () => future, request: () => assert.fail("unexpected Stripe access") });
   assert.equal((await invoke(admin)).status, 401);
-  assert.equal((await invoke(admin, { method: "POST", body: { action: "login", code: "ff".repeat(32) } })).status, 401);
-  assert.equal((await invoke(admin, { method: "POST", requestOrigin: "https://other.example", body: { action: "login", code: env.EXPOPAY_ADMIN_ACCESS_CODE } })).status, 403);
+  assert.equal((await invoke(admin, { method: "POST", body: { action: "login", email: env.EXPOPAY_ADMIN_EMAIL, code: "ff".repeat(32) } })).status, 401);
+  assert.equal((await invoke(admin, { method: "POST", body: { action: "login", email: "wrong@example.test", code: env.EXPOPAY_ADMIN_ACCESS_CODE } })).status, 401);
+  assert.equal((await invoke(admin, { method: "POST", requestOrigin: "https://other.example", body: { action: "login", email: env.EXPOPAY_ADMIN_EMAIL, code: env.EXPOPAY_ADMIN_ACCESS_CODE } })).status, 403);
 });
 
 test("logout clears the browser cookie; expired session is rejected", async () => {

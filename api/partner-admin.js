@@ -14,8 +14,10 @@ function settings(env) {
     const local = !env.VERCEL && url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
     if ((!local && url.protocol !== "https:") || url.origin !== env.EXPOPAY_ADMIN_ORIGIN) return;
     const { EXPOPAY_ADMIN_ACCESS_CODE: code, EXPOPAY_ADMIN_SESSION_SECRET: secret } = env;
+    const email = normalizedEmail(env.EXPOPAY_ADMIN_EMAIL);
+    if (!validEmail(email)) return;
     if (!/^[0-9a-f]{64}$/.test(code ?? "") || !/^[0-9a-f]{64}$/.test(secret ?? "") || code === secret) return;
-    return { origin: url.origin, local, code, secret, stripeKey: stripeKey(env), checkoutEnabled: env.EXPOPAY_CUSTOMER_ORIGIN === url.origin };
+    return { origin: url.origin, local, email, code, secret, stripeKey: stripeKey(env), checkoutEnabled: env.EXPOPAY_CUSTOMER_ORIGIN === url.origin };
   } catch {
     return undefined;
   }
@@ -23,7 +25,7 @@ function settings(env) {
 
 function signed(data, cfg) {
   return createHmac("sha256", Buffer.from(cfg.secret, "hex"))
-    .update(cfg.origin + ":" + cfg.code + ":" + data).digest("base64url");
+    .update(cfg.origin + ":" + cfg.email + ":" + cfg.code + ":" + data).digest("base64url");
 }
 
 const cookieName = (cfg) => cfg.local ? "expopay_admin_local" : "__Host-expopay_admin";
@@ -114,8 +116,9 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
       }
       if (!body || typeof body !== "object") return response(res, 400, { error: "Richiesta non valida." });
       if (body.action === "login") {
-        if (typeof body.code !== "string" || !/^[0-9a-f]{64}$/.test(body.code) || !equals(body.code, cfg.code)) {
-          return response(res, 401, { error: "Codice di accesso non valido." });
+        if (typeof body.email !== "string" || body.email.length > 254 || !equals(normalizedEmail(body.email), cfg.email) ||
+            typeof body.code !== "string" || !/^[0-9a-f]{64}$/.test(body.code) || !equals(body.code, cfg.code)) {
+          return response(res, 401, { error: "Email o password non valide." });
         }
         const data = `${Math.floor(now() / 1000) + sessionSeconds}.${randomBytes(16).toString("hex")}`;
         res.setHeader("Set-Cookie", cookie(cfg, `${data}.${signed(data, cfg)}`, sessionSeconds));

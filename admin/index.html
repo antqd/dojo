@@ -25,7 +25,9 @@
     <section id="login-panel" class="card narrow" aria-labelledby="access-title" hidden>
       <h2 id="access-title">Accesso amministratore</h2>
       <form id="login">
-        <label for="code">Codice di accesso</label>
+        <label for="admin-email">Email</label>
+        <input id="admin-email" name="admin-email" type="email" maxlength="254" required autocomplete="username">
+        <label for="code">Password</label>
         <input id="code" name="code" type="password" maxlength="64" required autocomplete="current-password">
         <button type="submit">Accedi</button>
       </form>

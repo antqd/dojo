@@ -80,7 +80,7 @@ async function refresh(clear = true) {
     renderPartners(data.partners);
     fields.disabled = false;
   } catch (error) {
-    view(error.status === 502, error.status === 401);
+    view(error.status === 502, error.status === 401 || error.status === 503);
     if (error.status !== 401) notice(error.message, true);
     if (error.status === 502) {
       list.replaceChildren();
@@ -97,7 +97,7 @@ login.addEventListener("submit", async (event) => {
   button.disabled = true;
   const code = byId("code");
   try {
-    await api({ action: "login", code: code.value });
+    await api({ action: "login", email: byId("admin-email").value, code: code.value });
     login.reset();
     await refresh();
   } catch (error) {

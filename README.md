@@ -48,9 +48,10 @@ Variables) le voci di `.env.example`:
 
 - `EXPOPAY_ADMIN_ORIGIN`: origine HTTPS esatta della pagina admin, senza slash
   finale. Per sviluppo locale senza Vercel puoi usare `http://localhost:5173`.
+- `EXPOPAY_ADMIN_EMAIL`: email dell’unico amministratore autorizzato.
 - `EXPOPAY_ADMIN_ACCESS_CODE` e `EXPOPAY_ADMIN_SESSION_SECRET`: due valori
   **diversi**, generati con `openssl rand -hex 32` una volta per ciascuna voce.
-  Il primo è il codice d'accesso da conservare nel password manager; il secondo
+  Il primo è la password da conservare nel password manager; il secondo
   non va condiviso. Ruotarli revoca le sessioni già emesse.
 - `EXPOPAY_STRIPE_SECRET_KEY`: chiave server del progetto **Stripe Connect in test**.
   Se usi una chiave con permessi limitati, autorizza lettura e creazione dei
