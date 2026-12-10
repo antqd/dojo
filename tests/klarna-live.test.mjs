@@ -108,3 +108,13 @@ test("la compatibilità viene ricontrollata se cambia dopo aver aperto il pannel
   assert.equal((await call(f.business,payment,cookie)).status,422);
   assert.ok(!f.calls.some(x=>x.url.endsWith("/checkout/sessions")));
 });
+
+test("la sola verifica mostra il conto compatibile senza abilitare checkout o storico",async()=>{
+  const f=fixtures({env:{EXPOPAY_LIVE_ENABLED:"0",EXPOPAY_LIVE_READINESS:"1",EXPOPAY_CUSTOMER_SESSION_SECRET:undefined}});
+  const {cookie}=await call(f.business,merchant);
+  assert.equal((await call(f.business,null,cookie)).data.reason,"verified_closed");
+  assert.equal((await call(f.business,null,cookie)).data.paymentsEnabled,false);
+  assert.equal((await call(f.business,payment,cookie)).status,503);
+  assert.equal((await call(f.business,{action:"list"},cookie)).status,503);
+  assert.ok(!f.calls.some(x=>x.url.includes("/checkout/sessions")));
+});

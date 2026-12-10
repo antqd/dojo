@@ -1,4 +1,4 @@
-import { connectFromDavveroo, eligibleConnect, liveConfig, livePayment, makeLiveCheckout, paymentInput } from "./expopay-klarna-live.js";
+import { connectFromDavveroo, eligibleConnect, liveConfig, liveReadinessConfig, livePayment, makeLiveCheckout, paymentInput } from "./expopay-klarna-live.js";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { normalizedEmail, validEmail } from "./expopay-klarna.js";
 
@@ -65,21 +65,21 @@ export function createSharedBusiness({env=process.env,request=globalThis.fetch,n
       [env.EXPOPAY_ADMIN_ACCESS_CODE,env.EXPOPAY_ADMIN_SESSION_SECRET,env.EXPOPAY_BUSINESS_SESSION_SECRET,env.EXPOPAY_CUSTOMER_SESSION_SECRET].includes(secret)){
       return reply(res,503,{error:"Accesso attività non configurato."});
     }
-    const live=liveConfig(env);
+    const live=liveConfig(env), readiness=live || liveReadinessConfig(env);
     const denied=()=>reply(res,401,{error:"Email o codice attività DavverooPay non validi."});
     if(req.method==="GET"){
       const s=readSession(req.headers.cookie,secret,now);
       if(!s)return denied();
       const state=(available,reason)=>reply(res,200,{name:s.name,mode:available?"live":"shared",
         paymentsEnabled:available,checkoutReady:available,...(reason?{reason}:{})});
-      if(!live)return state(false);
+      if(!readiness)return state(false);
       const proof=unseal(secret,s);
       if(!proof)return denied();
       try{
         const {expired,accountId}=await resolveConnect(s,proof);
         if(expired)return denied();
-        const available=!!accountId && await eligibleConnect(stripeFor(live),live,accountId);
-        return state(available,available?null:"connect");
+        const available=!!accountId && await eligibleConnect(stripeFor(readiness),readiness,accountId);
+        return state(!!live && available,available?(live?null:"verified_closed"):"connect");
       }catch{return state(false,"unavailable");}
     }
     if(req.method!=="POST"){res.setHeader("Allow","GET, POST");return reply(res,405,{error:"Metodo non consentito."});}
@@ -128,7 +128,7 @@ export function createSharedBusiness({env=process.env,request=globalThis.fetch,n
       // The upstream email field echoes the submitted address. Only trust persisted contact/owner addresses.
       const addresses=[session?.business_email,session?.owner_email].map(normalizedEmail).filter(validEmail);
       if(session?.ok!==true||!validId(session.business_id)||!addresses.includes(email)||
-        typeof session.token!=="string"||session.token.length>(live?1400:2500)||
+        typeof session.token!=="string"||session.token.length>(readiness?1400:2500)||
         !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(session.token))return denied();
       const me=await upstream("/api/portal/me",{headers:{Authorization:"Bearer "+session.token}});
       if(me.status===401||me.status===403||me.status===404)return denied();
@@ -137,7 +137,7 @@ export function createSharedBusiness({env=process.env,request=globalThis.fetch,n
       if(profile?.ok!==true||profile?.business?.id!==session.business_id||!name)return denied();
       const raw=Buffer.from(JSON.stringify({id:session.business_id,name,exp:Math.floor(now()/1000)+ttl,
         nonce:randomBytes(12).toString("hex"),
-        ...(live ? {proof:seal(secret,session.token,session.business_id)} : {})})).toString("base64url");
+        ...(readiness ? {proof:seal(secret,session.token,session.business_id)} : {})})).toString("base64url");
       res.setHeader("Set-Cookie",cookie(raw+"."+sign(secret,raw),ttl));
       return reply(res,200,{ok:true});
     }catch{return reply(res,502,{error:"Accesso DavverooPay non disponibile. Riprova più tardi."});}

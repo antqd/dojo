@@ -5,15 +5,23 @@ export const liveSource = "expopay-klarna-live";
 export const liveSessionPattern = /^cs_live_[a-zA-Z0-9]{10,150}$/;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
+function stripePlatformConfig(env) {
+  if (env.VERCEL_ENV !== "production" ||
+      !/^(?:rk|sk)_live_[A-Za-z0-9]+$/.test(env.EXPOPAY_STRIPE_SECRET_KEY || "") ||
+      !accountPattern.test(env.EXPOPAY_LIVE_STRIPE_PLATFORM_ID || "")) return null;
+  return { key: env.EXPOPAY_STRIPE_SECRET_KEY, platform: env.EXPOPAY_LIVE_STRIPE_PLATFORM_ID };
+}
+
+export function liveReadinessConfig(env) {
+  return env.EXPOPAY_LIVE_READINESS === "1" ? stripePlatformConfig(env) : null;
+}
+
 export function liveConfig(env) {
-  if (env.VERCEL_ENV !== "production" || env.EXPOPAY_LIVE_ENABLED !== "1" ||
+  if (env.EXPOPAY_LIVE_ENABLED !== "1" || env.EXPOPAY_LIVE_SCOPE !== "eligible" ||
       env.EXPOPAY_CUSTOMER_ORIGIN !== liveOrigin ||
       !/^[0-9a-f]{64}$/.test(env.EXPOPAY_CUSTOMER_SESSION_SECRET || "") ||
-      [env.EXPOPAY_SHARED_BUSINESS_SECRET,env.EXPOPAY_ADMIN_ACCESS_CODE,env.EXPOPAY_ADMIN_SESSION_SECRET,env.EXPOPAY_BUSINESS_SESSION_SECRET].includes(env.EXPOPAY_CUSTOMER_SESSION_SECRET) ||
-      !/^(?:rk|sk)_live_[A-Za-z0-9]+$/.test(env.EXPOPAY_STRIPE_SECRET_KEY || "") ||
-      !accountPattern.test(env.EXPOPAY_LIVE_STRIPE_PLATFORM_ID || "") ||
-      env.EXPOPAY_LIVE_SCOPE !== "eligible") return null;
-  return { key: env.EXPOPAY_STRIPE_SECRET_KEY, platform: env.EXPOPAY_LIVE_STRIPE_PLATFORM_ID };
+      [env.EXPOPAY_SHARED_BUSINESS_SECRET,env.EXPOPAY_ADMIN_ACCESS_CODE,env.EXPOPAY_ADMIN_SESSION_SECRET,env.EXPOPAY_BUSINESS_SESSION_SECRET].includes(env.EXPOPAY_CUSTOMER_SESSION_SECRET)) return null;
+  return stripePlatformConfig(env);
 }
 export function liveCheckoutUrl(input, id) {
   try {

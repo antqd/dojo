@@ -55,7 +55,7 @@ async function refresh(){
       byId("connection").textContent=p.reason==="connect"
         ?"Il conto Stripe Connect associato su DavverooPay non è ancora abilitato per gli incassi ExpoPay."
         :p.reason==="unavailable"?"Non siamo riusciti a verificare lo stato del conto. Riprova con Aggiorna stato."
-        :"Hai effettuato l’accesso con DavverooPay. Gli incassi ExpoPay non sono ancora abilitati.";
+        :p.reason==="verified_closed"?"Il conto Connect è stato verificato. Gli incassi Klarna sono ancora disattivati.":"Hai effettuato l’accesso con DavverooPay. Gli incassi ExpoPay non sono ancora abilitati.";
       byId("connect").hidden=true;byId("factory").hidden=true;byId("history").hidden=true;return;
     }
     mode=p.mode==="live"?"live":"test";
