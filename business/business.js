@@ -5,7 +5,7 @@ const byId=id=>document.getElementById(id);
 const login=byId("login"), payment=byId("payment");
 const euro=new Intl.NumberFormat("it-IT",{style:"currency",currency:"EUR"});
 const labels={pending:"In attesa",processing:"In elaborazione",expired:"Scaduto",paid:"Pagato"};
-let requestId=null, lastPayload=null;
+let requestId=null, lastPayload=null, mode="test";
 const publicSite=location.hostname==="www.expopay.it";
 byId("environment-badge").textContent=publicSite?"Accesso DavverooPay":"Ambiente di test";
 function note(message="",error=false){
@@ -21,18 +21,18 @@ async function api(body){
 }
 function signedIn(ok,allowLogin=true){
   byId("access").hidden=ok||!allowLogin;byId("private-area").hidden=!ok;byId("leave").hidden=!ok;
-  if(!ok){login.reset();payment.reset();byId("result").hidden=true;byId("payment-link").value="";
+  if(!ok){mode="test";byId("environment-badge").textContent=publicSite?"Accesso DavverooPay":"Ambiente di test";login.reset();payment.reset();byId("result").hidden=true;byId("payment-link").value="";
     byId("qr").removeAttribute("src");byId("qr").hidden=true;byId("open-payment").removeAttribute("href");
     byId("payments").replaceChildren();requestId=lastPayload=null;}
 }
 function safePortal(value){
   try{const u=new URL(value);return u.origin===location.origin && u.pathname==="/clienti" &&
-    /^\?pagamento=cs_test_[a-zA-Z0-9]{10,150}$/.test(u.search) && !u.hash ? u.href : null;}catch{return null;}
+    (mode==="live"?/^\?pagamento=cs_live_[a-zA-Z0-9]{10,150}$/:/^\?pagamento=cs_test_[a-zA-Z0-9]{10,150}$/).test(u.search) && !u.hash ? u.href : null;}catch{return null;}
 }
 async function history(){
   const {payments,partial}=await api({action:"list"});
   const list=byId("payments");list.replaceChildren();
-  byId("history-summary").textContent=partial?"Mostra i tuoi pagamenti tra le ultime 100 sessioni ExpoPay.":payments.length?"Pagamenti di test recenti.":"Nessun pagamento di test trovato.";
+  byId("history-summary").textContent=partial?"Mostra i tuoi pagamenti tra le ultime 100 sessioni ExpoPay.":payments.length?"Pagamenti recenti.":"Nessun pagamento trovato.";
   for(const p of payments){
     const row=document.createElement("li"), label=document.createElement("strong"), status=document.createElement("p");
     label.textContent=p.description;status.textContent=euro.format(p.amountCents/100)+" · "+(labels[p.status]||"Non disponibile");
@@ -53,6 +53,13 @@ async function refresh(){
     if(p.mode==="shared"){
       byId("connection").textContent="Hai effettuato l’accesso con DavverooPay. Gli incassi ExpoPay non sono ancora abilitati.";
       byId("connect").hidden=true;byId("factory").hidden=true;byId("history").hidden=true;return;
+    }
+    mode=p.mode==="live"?"live":"test";
+    byId("payment-confirm-text").textContent=mode==="live"?"Confermo di creare un link di pagamento reale, solo Klarna.":"Confermo che è un pagamento di test.";
+    if(mode==="live"){
+      byId("environment-badge").textContent="Incassi Klarna";
+      byId("connection").textContent="Incassi Klarna abilitati per questa attività.";
+      byId("connect").hidden=true;byId("factory").hidden=false;byId("history").hidden=false;await history();return;
     }
     byId("connection").textContent=p.checkoutReady?"Conto Stripe abilitato in modalità test.":"Completa l’attivazione del conto Stripe.";
     byId("connect").hidden=p.checkoutReady;byId("factory").hidden=!(p.checkoutReady&&p.paymentsEnabled);byId("history").hidden=!p.paymentsEnabled;
@@ -88,7 +95,7 @@ payment.addEventListener("submit",e=>{
     const qr=byId("qr");qr.removeAttribute("src");qr.hidden=true;
     try{qr.src=await QRCode.toDataURL(url,{width:180,margin:1});qr.hidden=false;}catch{}
     payment.reset();requestId=lastPayload=null;
-    try{await history();note("Link di test creato.");}catch{note("Link creato. Non ho potuto aggiornare lo storico: riprova con «Aggiorna stato».");}
+    try{await history();note(mode==="live"?"Link di pagamento creato.":"Link di test creato.");}catch{note("Link creato. Non ho potuto aggiornare lo storico: riprova con «Aggiorna stato».");}
   });
 });
 void refresh();

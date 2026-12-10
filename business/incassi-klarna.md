@@ -1,0 +1,7 @@
+# Pilota live solo Klarna, senza secondo account
+
+- Usa il login attività DavverooPay e il profilo verificato. Il back-end ExpoPay ricava il conto Connect da `/api/portal/stripe/summary?limit=1` con il token Davveroo server-side protetto nella sessione. Non importa storico, saldo o conto dal browser, e non modifica il database Davveroo.
+- Per creare una sessione legge il conto piattaforma e il conto Connect con la chiave ExpoPay. Se l'ID piattaforma non coincide, la connessione non è accessibile o il conto non riceve pagamenti/trasferimenti/accrediti, interrompe senza alternativo o ripiego.
+- Checkout mostra soltanto Klarna; le opzioni e il numero di rate spettano a Klarna. Il link è per l'account cliente Davveroo indicato, stato letto da Stripe, importo in euro, formula commissione come nel flusso DavverooPay.
+- Production non è abilitata dal deploy. Prima di attivare il pilota: ruotare la chiave live già condivisa e salvare solo quella nuova in Vercel; verificare piattaforma e ID dell'unica attività pilota; completare la riconciliazione degli eventi e il piano rimborsi. Configurare il segreto cliente separato e l’origine pubblica, poi eseguire un collaudo autorizzato. Il mobile non è incluso nell’attivazione.
+- L’interruttore `EXPOPAY_LIVE_ENABLED` è spento se assente. A interruttore spento il portale business resta accessibile e non crea sessioni; le operazioni in corso vanno sorvegliate dalla Dashboard Stripe fino all’introduzione della riconciliazione indipendente. Non usare il riepilogo delle 100 sessioni come libro contabile.

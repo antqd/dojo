@@ -1,3 +1,4 @@
+import { liveConfig, livePayment, liveCheckoutUrl, liveSessionPattern } from "../server/expopay-klarna-live.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import process from "node:process";
@@ -14,7 +15,10 @@ function config(env) {
     const local = !env.VERCEL && url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
     if (url.origin !== origin || (!local && url.protocol !== "https:") || !/^[0-9a-f]{64}$/.test(secret || "") ||
         secret === env.EXPOPAY_ADMIN_SESSION_SECRET || secret === env.EXPOPAY_ADMIN_ACCESS_CODE) return;
-    return { origin, secret, name: local ? "expopay_customer_local" : "__Host-expopay_customer", local, stripe: stripeKey(env) };
+    const production = env.VERCEL_ENV === "production";
+    const live = liveConfig(env);
+    return { origin, secret, name: local ? "expopay_customer_local" : "__Host-expopay_customer", local,
+      stripe: production ? (live?.key || "") : stripeKey(env), live };
   } catch { return undefined; }
 }
 
@@ -54,7 +58,7 @@ export function createCustomerPortal({ env = process.env, request = globalThis.f
 
     const session = getSession(req, cfg, now);
     if (req.method === "GET") return session
-      ? json(res, 200, { checkoutEnabled: Boolean(cfg.stripe) })
+      ? json(res, 200, { checkoutEnabled: Boolean(cfg.stripe), ...(cfg.live ? {mode:"live"} : {}) })
       : json(res, 401, { error: "Accedi per continuare." });
     if (req.method !== "POST") {
       res.setHeader("Allow", "GET, POST");
@@ -96,24 +100,28 @@ export function createCustomerPortal({ env = process.env, request = globalThis.f
         return json(res, 200, { ok: true });
       }
       if (!session) return json(res, 401, { error: "Accedi per continuare." });
-      if (!cfg.stripe) return json(res, 503, { error: "Stripe di test non configurato." });
+      if (!cfg.stripe) return json(res, 503, { error: "Checkout ExpoPay non attivo." });
       const headers = { Authorization: `Bearer ${cfg.stripe}` };
       if (body.action === "checkout" || body.action === "status") {
-        if (typeof body.sessionId !== "string" || !sessionIdPattern.test(body.sessionId))
+        if (typeof body.sessionId !== "string" || !(cfg.live ? liveSessionPattern : sessionIdPattern).test(body.sessionId))
           return json(res, 400, { error: "Link di pagamento non valido." });
+        if (cfg.live) {
+          const owner = await readJson(request, "https://api.stripe.com/v1/account", { headers });
+          if (!owner.ok || (await owner.json()).id !== cfg.live.platform) throw Error();
+        }
         const upstream = await readJson(request, `${stripeBase}/${body.sessionId}`, { headers });
         const data = await upstream.json();
         if (upstream.status === 404) return json(res, 404, { error: "Pagamento non trovato per questo account." });
         if (!upstream.ok) throw new Error();
-        const payment = asPayment(data, cfg.origin);
+        const payment = cfg.live ? livePayment(data,cfg.live.pilot) : asPayment(data,cfg.origin);
         if (!payment || data.id !== body.sessionId || data.client_reference_id !== session.sub) {
           return json(res, 404, { error: "Pagamento non trovato per questo account." });
         }
         if (body.action === "status") return json(res, 200, { payment: {
           amountCents: payment.amountCents, description: payment.description, merchant: payment.merchant, status: payment.status,
         } });
-        if (body.confirmed !== true) return json(res, 400, { error: "Conferma di voler aprire il checkout di test." });
-        const url = stripeCheckoutUrl(data.url);
+        if (body.confirmed !== true) return json(res, 400, { error: "Conferma di voler aprire il checkout Klarna." });
+        const url = cfg.live ? liveCheckoutUrl(data.url,data.id) : stripeCheckoutUrl(data.url);
         if (payment.status !== "pending" || !url) return json(res, 409, { error: "Il checkout non è più aperto. Aggiorna lo stato." });
         return json(res, 200, { url });
       }
