@@ -13,6 +13,7 @@ export default defineConfig({
         public: fileURLToPath(new URL("./index.html", import.meta.url)),
         admin: fileURLToPath(new URL("./admin/index.html", import.meta.url)),
         clienti: fileURLToPath(new URL("./clienti/index.html", import.meta.url)),
+        business: fileURLToPath(new URL("./business/index.html", import.meta.url)),
       },
     },
   },

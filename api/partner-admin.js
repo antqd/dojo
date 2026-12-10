@@ -1,3 +1,4 @@
+import { businessConfig, createAccess, digestField, isPartner } from "../server/expopay-business.js";
 import { Buffer } from "node:buffer";
 import process from "node:process";
 import { accountPattern, asPayment, feeCents, makeKlarnaSession, normalizedEmail, stripeKey, validEmail } from "../server/expopay-klarna.js";
@@ -140,7 +141,7 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
     try {
       if (req.method === "GET") {
         const partners = await listPartners(request, cfg.stripeKey);
-        return response(res, 200, { configured: true, checkoutEnabled: cfg.checkoutEnabled, partners: partners.map(partnerSummary) });
+        return response(res, 200, { configured: true, checkoutEnabled: cfg.checkoutEnabled, businessEnabled: !!businessConfig(env), partners: partners.map(partnerSummary) });
       }
       if (["create-payment", "list-payments"].includes(body.action)) {
         if (!cfg.checkoutEnabled) return response(res, 503, { error: "Configura l’area clienti sullo stesso dominio dell’admin." });
@@ -162,6 +163,25 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
         return payment
           ? response(res, 201, { payment })
           : response(res, 422, { error: "Il conto Connect del partner non è abilitato a ricevere questo pagamento." });
+      }
+      if (["issue-business-access", "revoke-business-access"].includes(body.action)) {
+        const access = businessConfig(env);
+        if (!access) return response(res, 503, { error: "Area attività non configurata in questa anteprima." });
+        if (!accountPattern.test(body.partnerId || "") || body.confirmed !== true) return response(res, 400, { error: "Seleziona il partner e conferma." });
+        const path = "accounts/" + body.partnerId;
+        const account = await stripeFetch(request, access.key, path);
+        if (!isPartner(account, body.partnerId)) return response(res, 404, { error: "Partner ExpoPay non trovato." });
+        const revoke = body.action === "revoke-business-access";
+        const issued = revoke ? null : createAccess(access, account);
+        if (!revoke && !issued) return response(res, 422, { error: "Verifica l’email del partner su Stripe." });
+        const updated = await stripeFetch(request, access.key, path, {
+          method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ ["metadata[" + digestField + "]"]: issued?.digest || "" }),
+        });
+        if (!isPartner(updated, body.partnerId) || String(updated.metadata[digestField] ?? "") !== (issued?.digest || "")) {
+          throw Error("unconfirmed_metadata_update");
+        }
+        return response(res, 200, revoke ? { ok: true } : { email: issued.email, token: issued.token, url: cfg.origin + "/business" });
       }
       if (body.action !== "create") return response(res, 400, { error: "Azione non valida." });
       const name = typeof body.name === "string" ? body.name.trim() : "";

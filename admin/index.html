@@ -33,6 +33,13 @@
       </form>
     </section>
     <div id="panel" class="layout" hidden>
+      <section id="business-invite" class="card" hidden>
+        <h2>Accesso attività</h2><p>Il codice è visibile una sola volta. Consegnalo all’attività tramite un canale sicuro.</p>
+        <p id="business-invite-email"></p>
+        <label for="business-invite-token">Codice attività</label><input id="business-invite-token" type="password" autocomplete="off" readonly>
+        <button id="show-business-token" class="quiet" type="button">Mostra o nascondi codice</button>
+        <p><a href="/business">Apri l’area attività</a></p>
+      </section>
       <section class="card" aria-labelledby="register-title">
         <h2 id="register-title">Nuovo partner</h2>
         <p>Verrà creato un conto Stripe Express italiano in modalità test. Non partono pagamenti o inviti.</p>
