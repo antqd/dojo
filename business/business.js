@@ -51,7 +51,11 @@ async function refresh(){
   try{
     const p=await api();signedIn(true);byId("company").textContent=p.name;
     if(p.mode==="shared"){
-      byId("connection").textContent="Hai effettuato l’accesso con DavverooPay. Gli incassi ExpoPay non sono ancora abilitati.";
+      byId("environment-badge").textContent="Accesso DavverooPay";
+      byId("connection").textContent=p.reason==="connect"
+        ?"Il conto Stripe Connect associato su DavverooPay non è ancora abilitato per gli incassi ExpoPay."
+        :p.reason==="unavailable"?"Non siamo riusciti a verificare lo stato del conto. Riprova con Aggiorna stato."
+        :"Hai effettuato l’accesso con DavverooPay. Gli incassi ExpoPay non sono ancora abilitati.";
       byId("connect").hidden=true;byId("factory").hidden=true;byId("history").hidden=true;return;
     }
     mode=p.mode==="live"?"live":"test";

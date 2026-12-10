@@ -113,7 +113,7 @@ export function createCustomerPortal({ env = process.env, request = globalThis.f
         const data = await upstream.json();
         if (upstream.status === 404) return json(res, 404, { error: "Pagamento non trovato per questo account." });
         if (!upstream.ok) throw new Error();
-        const payment = cfg.live ? livePayment(data,cfg.live.pilot) : asPayment(data,cfg.origin);
+        const payment = cfg.live ? livePayment(data) : asPayment(data,cfg.origin);
         if (!payment || data.id !== body.sessionId || data.client_reference_id !== session.sub) {
           return json(res, 404, { error: "Pagamento non trovato per questo account." });
         }

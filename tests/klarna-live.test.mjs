@@ -7,7 +7,7 @@ import {liveConfig,liveCheckoutUrl,liveOrigin,livePayment,liveSource} from "../s
 
 const env={VERCEL:"1",VERCEL_ENV:"production",EXPOPAY_SHARED_BUSINESS_SECRET:"1".repeat(64),
   EXPOPAY_CUSTOMER_SESSION_SECRET:"2".repeat(64),EXPOPAY_CUSTOMER_ORIGIN:liveOrigin,
-  EXPOPAY_STRIPE_SECRET_KEY:"rk_live_fixtureNeverUsed",EXPOPAY_LIVE_ENABLED:"1",EXPOPAY_LIVE_PILOT_BUSINESS_ID:"42",
+  EXPOPAY_STRIPE_SECRET_KEY:"rk_live_fixtureNeverUsed",EXPOPAY_LIVE_ENABLED:"1",EXPOPAY_LIVE_SCOPE:"eligible",
   EXPOPAY_LIVE_STRIPE_PLATFORM_ID:"acct_ExpoFixture"};
 const ip="acct_PartnerFixture",sessionId="cs_live_ExampleNotReal1234";
 const merchant={action:"login",token:"fixture-code",email:"owner@example.com"};
@@ -19,19 +19,20 @@ const li={id:sessionId,livemode:true,currency:"eur",amount_total:10000,payment_m
   url:"https://checkout.stripe.com/c/pay/"+sessionId};
 const json=(value,status=200)=>Response.json(value,{status});
 function fixtures(config={}){
-  const calls=[];
+  const calls=[], bizId=config.bizId??42, accountId=config.accountId??ip;
+  const checkout={...li,metadata:{...li.metadata,business_id:String(bizId),partner_id:accountId}};
   const request=async(url,options)=>{
     calls.push({url,options});
-    if(url.endsWith("/token/login"))return json({ok:true,token:"header.payload.signature",business_id:42,owner_email:merchant.email});
-    if(url.endsWith("/portal/me"))return json({ok:true,business:{id:42,name:"Attività Uno"}});
+    if(url.endsWith("/token/login"))return json({ok:true,token:"header.payload.signature",business_id:bizId,owner_email:merchant.email});
+    if(url.endsWith("/portal/me"))return json({ok:true,business:{id:bizId,name:"Attività Uno"}});
     if(url.includes("/portal/stripe/summary")){
       assert.equal(options.headers.Authorization,"Bearer header.payload.signature");
-      return json(config.summary??{ok:true,businessId:42,activities:[{id:42,stripeAccountId:ip}]});
+      return json(config.summary??{ok:true,businessId:bizId,activities:[{id:bizId,stripeAccountId:accountId}]});
     }
     if(url.endsWith("/api/auth/login"))return json({ok:true,user:{id:7,email:config.buyer??customer.email,roles:["customer"]}});
     if(url.endsWith("/v1/account"))return json({id:config.platform??env.EXPOPAY_LIVE_STRIPE_PLATFORM_ID,charges_enabled:true});
-    if(url.endsWith("/v1/accounts/"+ip))return json({id:ip,country:"IT",charges_enabled:true,payouts_enabled:config.payouts!==false,capabilities:{transfers:"active"}});
-    if(url.endsWith("/v1/checkout/sessions")||url.endsWith("/v1/checkout/sessions/"+sessionId))return json(config.checkout??li);
+    if(url.endsWith("/v1/accounts/"+accountId))return config.stripeStatus?json({},config.stripeStatus):json({id:accountId,country:"IT",charges_enabled:true,payouts_enabled:config.payouts!==false,capabilities:{transfers:"active"}});
+    if(url.endsWith("/v1/checkout/sessions")||url.endsWith("/v1/checkout/sessions/"+sessionId))return json(config.checkout??checkout);
     throw Error("not mocked");
   };
   return {calls,business:createBusinessPortal({env:{...env,...config.env},request}),customer:createCustomerPortal({env:{...env,...config.env},request})};
@@ -42,15 +43,17 @@ async function call(handler,body,cookie=""){
   return {status:res.statusCode,data:res.data,cookie:res.headers["Set-Cookie"]?.split(";")[0]};
 }
 
-test("abilitazione esplicita, chiave live e un solo pilota sono necessari",()=>{
-  assert.equal(liveConfig(env).pilot,42);
-  for(const delta of [{EXPOPAY_LIVE_ENABLED:undefined},{EXPOPAY_STRIPE_SECRET_KEY:"sk_test_fixture"},{EXPOPAY_LIVE_PILOT_BUSINESS_ID:"42,43"},{VERCEL_ENV:"preview"},{EXPOPAY_CUSTOMER_SESSION_SECRET:undefined}]){
+test("attivazione globale esplicita e chiave live sono necessarie",()=>{
+  assert.equal(liveConfig(env).platform,env.EXPOPAY_LIVE_STRIPE_PLATFORM_ID);
+  for(const delta of [{EXPOPAY_LIVE_ENABLED:undefined},{EXPOPAY_STRIPE_SECRET_KEY:"sk_test_fixture"},{EXPOPAY_LIVE_SCOPE:undefined,EXPOPAY_LIVE_PILOT_BUSINESS_ID:"42"},{EXPOPAY_LIVE_STRIPE_PLATFORM_ID:undefined},{VERCEL_ENV:"preview"},{EXPOPAY_CUSTOMER_SESSION_SECRET:undefined}]){
     assert.equal(liveConfig({...env,...delta}),null);
   }
 });
 test("checkout live solo Klarna con conto risolto da Davveroo e commissione esistente",async()=>{
   const f=fixtures(), login=await call(f.business,merchant);
   assert.equal(login.status,200);assert.doesNotMatch(login.cookie,/header\.payload|fixture-code/);
+  assert.equal((await call(f.business,null,login.cookie)).data.checkoutReady,true);
+  assert.ok(!f.calls.some(x=>x.options.method==="POST"&&x.url.includes("api.stripe.com")));
   const r=await call(f.business,payment,login.cookie);
   assert.equal(r.status,201);assert.equal(r.data.payment.link,liveOrigin+"/clienti?pagamento="+sessionId);
   const form=f.calls.find(x=>x.url.endsWith("/v1/checkout/sessions")).options.body;
@@ -59,14 +62,15 @@ test("checkout live solo Klarna con conto risolto da Davveroo e commissione esis
   assert.equal(form.get("payment_intent_data[application_fee_amount]"),"639");
 });
 test("senza mappatura certa o con conto/piattaforma non abilitati non si crea un checkout",async()=>{
-  for(const config of [{summary:{ok:true,businessId:43,activities:[{id:43,stripeAccountId:ip}]}},{platform:"acct_OtherStripe"},{payouts:false}]){
+  for(const config of [{summary:{ok:true,businessId:43,activities:[{id:43,stripeAccountId:ip}]}},{platform:"acct_OtherStripe"},{payouts:false},{stripeStatus:404}]){
     const f=fixtures(config),{cookie}=await call(f.business,merchant);
+    assert.equal((await call(f.business,null,cookie)).data.checkoutReady,false);
     assert.equal((await call(f.business,payment,cookie)).status,422);
     assert.ok(!f.calls.some(x=>x.url.endsWith("/checkout/sessions")));
   }
 });
-test("pilota diverso e interruttore spento non usano Stripe",async()=>{
-  for(const override of [{EXPOPAY_LIVE_PILOT_BUSINESS_ID:"43"},{EXPOPAY_LIVE_ENABLED:"0"}]){
+test("scope non attivo e interruttore spento non usano Stripe",async()=>{
+  for(const override of [{EXPOPAY_LIVE_SCOPE:undefined},{EXPOPAY_LIVE_ENABLED:"0"}]){
     const f=fixtures({env:override}),{cookie}=await call(f.business,merchant);
     assert.ok([403,503].includes((await call(f.business,payment,cookie)).status));
     assert.ok(!f.calls.some(x=>x.url.startsWith("https://api.stripe.com")));
@@ -82,4 +86,25 @@ test("checkout solo nominale e solo se Stripe conferma la sessione live con meto
   assert.equal(livePayment({...li,payment_method_types:["klarna","card"]},42),null);
   assert.equal(livePayment({...li,livemode:false},42),null);
   assert.equal(liveCheckoutUrl("https://checkout.stripe.com.evil.example/c/pay/"+sessionId,sessionId),null);
+});
+
+test("due attività idonee usano i rispettivi conti senza configurazioni individuali",async()=>{
+  for(const [bizId,accountId] of [[42,ip],[43,"acct_SecondPartner"]]){
+    const f=fixtures({bizId,accountId}),{cookie}=await call(f.business,merchant);
+    assert.equal((await call(f.business,null,cookie)).data.mode,"live");
+    assert.equal((await call(f.business,payment,cookie)).status,201);
+    const options=f.calls.find(x=>x.url.endsWith("/v1/checkout/sessions")).options;
+    assert.equal(options.body.get("payment_intent_data[transfer_data][destination]"),accountId);
+    assert.equal(options.body.get("metadata[business_id]"),String(bizId));
+    assert.match(options.headers["Idempotency-Key"],new RegExp("^expopay-live-"+bizId+"-"));
+    const {cookie:customerCookie}=await call(f.customer,customer);
+    assert.equal((await call(f.customer,{action:"checkout",sessionId,confirmed:true},customerCookie)).data.url,li.url);
+  }
+});
+test("la compatibilità viene ricontrollata se cambia dopo aver aperto il pannello",async()=>{
+  const config={},f=fixtures(config),{cookie}=await call(f.business,merchant);
+  assert.equal((await call(f.business,null,cookie)).data.checkoutReady,true);
+  config.payouts=false;
+  assert.equal((await call(f.business,payment,cookie)).status,422);
+  assert.ok(!f.calls.some(x=>x.url.endsWith("/checkout/sessions")));
 });

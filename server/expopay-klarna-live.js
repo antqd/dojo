@@ -12,8 +12,8 @@ export function liveConfig(env) {
       [env.EXPOPAY_SHARED_BUSINESS_SECRET,env.EXPOPAY_ADMIN_ACCESS_CODE,env.EXPOPAY_ADMIN_SESSION_SECRET,env.EXPOPAY_BUSINESS_SESSION_SECRET].includes(env.EXPOPAY_CUSTOMER_SESSION_SECRET) ||
       !/^(?:rk|sk)_live_[A-Za-z0-9]+$/.test(env.EXPOPAY_STRIPE_SECRET_KEY || "") ||
       !accountPattern.test(env.EXPOPAY_LIVE_STRIPE_PLATFORM_ID || "") ||
-      !/^[1-9][0-9]{0,9}$/.test(env.EXPOPAY_LIVE_PILOT_BUSINESS_ID || "")) return null;
-  return { key: env.EXPOPAY_STRIPE_SECRET_KEY, platform: env.EXPOPAY_LIVE_STRIPE_PLATFORM_ID, pilot: Number(env.EXPOPAY_LIVE_PILOT_BUSINESS_ID) };
+      env.EXPOPAY_LIVE_SCOPE !== "eligible") return null;
+  return { key: env.EXPOPAY_STRIPE_SECRET_KEY, platform: env.EXPOPAY_LIVE_STRIPE_PLATFORM_ID };
 }
 export function liveCheckoutUrl(input, id) {
   try {
@@ -48,13 +48,16 @@ export function connectFromDavveroo(summary,bizId) {
   const own=summary.activities.filter(x=>x?.id===bizId);
   return own.length===1 && accountPattern.test(own[0].stripeAccountId||"") ? own[0].stripeAccountId : null;
 }
-export async function makeLiveCheckout(stripe,cfg,{bizId,accountId,name,payment}) {
-  if(bizId!==cfg.pilot||!accountPattern.test(accountId||"")||accountId===cfg.platform)return null;
+export async function eligibleConnect(stripe,cfg,accountId) {
+  if(!accountPattern.test(accountId||"")||accountId===cfg.platform)return false;
   const platform=await stripe("account");
-  if(platform?.id!==cfg.platform||platform?.charges_enabled!==true)return null;
+  if(platform?.id!==cfg.platform||platform?.charges_enabled!==true)return false;
   const account=await stripe("accounts/"+accountId);
-  if(account?.id!==accountId||account.deleted||account.country!=="IT"||account.charges_enabled!==true||
-     account.payouts_enabled!==true||account.capabilities?.transfers!=="active")return null;
+  return account?.id===accountId && !account.deleted && account.country==="IT" && account.charges_enabled===true &&
+    account.payouts_enabled===true && account.capabilities?.transfers==="active";
+}
+export async function makeLiveCheckout(stripe,cfg,{bizId,accountId,name,payment}) {
+  if(!/^[1-9][0-9]{0,9}$/.test(String(bizId))||!await eligibleConnect(stripe,cfg,accountId))return null;
   const values=new URLSearchParams({
     mode:"payment",locale:"it",billing_address_collection:"required",
     "payment_method_types[0]":"klarna",

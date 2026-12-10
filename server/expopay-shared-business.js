@@ -1,4 +1,4 @@
-import { connectFromDavveroo, liveConfig, livePayment, makeLiveCheckout, paymentInput } from "./expopay-klarna-live.js";
+import { connectFromDavveroo, eligibleConnect, liveConfig, livePayment, makeLiveCheckout, paymentInput } from "./expopay-klarna-live.js";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { normalizedEmail, validEmail } from "./expopay-klarna.js";
 
@@ -44,6 +44,21 @@ function readSession(value,secret,now){
 export function createSharedBusiness({env=process.env,request=globalThis.fetch,now=Date.now}={}){
   const upstream=(path,options={})=>request(backend+path,{...options,redirect:"error",signal:AbortSignal.timeout(6000),
     headers:{Accept:"application/json",...options.headers}});
+  const stripeFor=live=>async(path,options={})=>{
+    const r=await request("https://api.stripe.com/v1/"+path,{...options,redirect:"error",signal:AbortSignal.timeout(6000),
+      headers:{Authorization:"Bearer "+live.key,...options.headers}});
+    // A connected account not visible to this platform must not unlock checkout.
+    if(path.startsWith("accounts/") && !options.method && [403,404].includes(r.status))return null;
+    if(!r.ok)throw Error();
+    return r.json();
+  };
+  async function resolveConnect(s,proof){
+    const check=await upstream("/api/portal/stripe/summary?limit=1",{headers:{Authorization:"Bearer "+proof}});
+    if(check.status===401||check.status===403)return {expired:true};
+    if(check.status===404||check.status===422)return {accountId:null};
+    if(!check.ok)throw Error();
+    return {accountId:connectFromDavveroo(await check.json(),s.id)};
+  }
   return async(req,res)=>{
     const secret=env.EXPOPAY_SHARED_BUSINESS_SECRET;
     if(env.VERCEL_ENV!=="production" || !/^[0-9a-f]{64}$/.test(secret??"") ||
@@ -55,8 +70,17 @@ export function createSharedBusiness({env=process.env,request=globalThis.fetch,n
     if(req.method==="GET"){
       const s=readSession(req.headers.cookie,secret,now);
       if(!s)return denied();
-      const available=!!(live && live.pilot===s.id && s.proof);
-      return reply(res,200,{name:s.name,mode:available?"live":"shared",paymentsEnabled:available,checkoutReady:available});
+      const state=(available,reason)=>reply(res,200,{name:s.name,mode:available?"live":"shared",
+        paymentsEnabled:available,checkoutReady:available,...(reason?{reason}:{})});
+      if(!live)return state(false);
+      const proof=unseal(secret,s);
+      if(!proof)return denied();
+      try{
+        const {expired,accountId}=await resolveConnect(s,proof);
+        if(expired)return denied();
+        const available=!!accountId && await eligibleConnect(stripeFor(live),live,accountId);
+        return state(available,available?null:"connect");
+      }catch{return state(false,"unavailable");}
     }
     if(req.method!=="POST"){res.setHeader("Allow","GET, POST");return reply(res,405,{error:"Metodo non consentito."});}
     if(req.headers.origin!==origin||!/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"]??"")){
@@ -72,28 +96,18 @@ export function createSharedBusiness({env=process.env,request=globalThis.fetch,n
       if(!live)return reply(res,503,{error:"Gli incassi ExpoPay non sono ancora attivi."});
       const s=readSession(req.headers.cookie,secret,now);
       if(!s)return denied();
-      if(s.id!==live.pilot)return reply(res,403,{error:"Incassi non abilitati per questa attività."});
       const proof=unseal(secret,s);
       if(!proof)return denied();
       if(!["create-payment","list"].includes(body.action))return reply(res,400,{error:"Azione non disponibile."});
       const payment=body.action==="create-payment"?paymentInput(body):null;
       if(body.action==="create-payment"&&!payment)return reply(res,400,{error:"Controlla importo, descrizione, email e conferma."});
       try{
-        const check=await upstream("/api/portal/stripe/summary?limit=1",{headers:{Authorization:"Bearer "+proof}});
-        if(check.status===401||check.status===403)return denied();
-        if(check.status===404||check.status===422)return reply(res,422,{error:"Conto Stripe Connect non pronto su DavverooPay."});
-        if(!check.ok)throw Error();
-        const accountId=connectFromDavveroo(await check.json(),s.id);
+        const {expired,accountId}=await resolveConnect(s,proof);
+        if(expired)return denied();
         if(!accountId||accountId===live.platform)return reply(res,422,{error:"Conto Stripe Connect non verificato."});
-        const stripe=async(path,options={})=>{
-          const r=await request("https://api.stripe.com/v1/"+path,{...options,redirect:"error",signal:AbortSignal.timeout(6000),
-            headers:{Authorization:"Bearer "+live.key,...options.headers}});
-          if(!r.ok)throw Error();
-          return r.json();
-        };
+        const stripe=stripeFor(live);
         if(body.action==="list"){
-          const owner=await stripe("account");
-          if(owner.id!==live.platform)return reply(res,422,{error:"La piattaforma Stripe non corrisponde."});
+          if(!await eligibleConnect(stripe,live,accountId))return reply(res,422,{error:"Conto Connect non abilitato sulla piattaforma ExpoPay."});
           const recent=await stripe("checkout/sessions?limit=100");
           if(!Array.isArray(recent.data))throw Error();
           return reply(res,200,{payments:recent.data.filter(p=>p?.metadata?.partner_id===accountId).map(p=>livePayment(p,s.id)).filter(Boolean),partial:recent.has_more===true});
@@ -114,7 +128,7 @@ export function createSharedBusiness({env=process.env,request=globalThis.fetch,n
       // The upstream email field echoes the submitted address. Only trust persisted contact/owner addresses.
       const addresses=[session?.business_email,session?.owner_email].map(normalizedEmail).filter(validEmail);
       if(session?.ok!==true||!validId(session.business_id)||!addresses.includes(email)||
-        typeof session.token!=="string"||session.token.length>2500||
+        typeof session.token!=="string"||session.token.length>(live?1400:2500)||
         !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(session.token))return denied();
       const me=await upstream("/api/portal/me",{headers:{Authorization:"Bearer "+session.token}});
       if(me.status===401||me.status===403||me.status===404)return denied();
@@ -123,7 +137,7 @@ export function createSharedBusiness({env=process.env,request=globalThis.fetch,n
       if(profile?.ok!==true||profile?.business?.id!==session.business_id||!name)return denied();
       const raw=Buffer.from(JSON.stringify({id:session.business_id,name,exp:Math.floor(now()/1000)+ttl,
         nonce:randomBytes(12).toString("hex"),
-        ...(live?.pilot===session.business_id && session.token.length<=1400 ? {proof:seal(secret,session.token,session.business_id)} : {})})).toString("base64url");
+        ...(live ? {proof:seal(secret,session.token,session.business_id)} : {})})).toString("base64url");
       res.setHeader("Set-Cookie",cookie(raw+"."+sign(secret,raw),ttl));
       return reply(res,200,{ok:true});
     }catch{return reply(res,502,{error:"Accesso DavverooPay non disponibile. Riprova più tardi."});}

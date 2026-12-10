@@ -1,6 +1,6 @@
 # ExpoPay: preparazione degli incassi reali
 
-Questo lavoro **non attiva pagamenti**. Web e app accettano solo sessioni di test. Non rimuovere i controlli test per far passare una chiave di produzione.
+Il deploy non attiva gli incassi. Il web supporta l’idoneità automatica dei conti Connect DavverooPay (vedi [configurazione](../business/incassi-klarna.md)); l’app mobile accetta ancora solo sessioni di test.
 
 ## 1. Decisione da chiudere
 
@@ -9,7 +9,7 @@ Confermare chi vende al cliente e quale soggetto compare su estratto conto e doc
 - [Stripe: merchant of record](https://docs.stripe.com/connect/merchant-of-record)
 - [Stripe: Klarna, Paesi e opzioni di pagamento](https://docs.stripe.com/payments/klarna)
 
-## 2. Chiavi e conto pilota
+## 2. Chiavi e verifica su un conto reale
 
 Revocare la chiave live esposta e aggiornare le eventuali integrazioni che la utilizzano. Non copiarti dietro impostazioni o chiavi di DavverooPay e non mettere segreti nelle app. Iniziare con **un** partner reale verificato, con Klarna e il modello di incasso concordato.
 
@@ -24,7 +24,7 @@ Il controllo legge la piattaforma e un singolo conto Connect. Non crea pagamenti
 
 ## 3. Implementazione prima di aprire il live
 
-- Separare piattaforma, chiavi, account partner, sessioni e URL test/live. Attivazione server-side disabilitata per impostazione predefinita e limitata al partner pilota. Autorizzare gli operatori per ruolo; proteggere login e creazione link da abusi, con limiti persistenti.
+- Separare piattaforma, chiavi, account partner, sessioni e URL test/live. Attivazione server-side disabilitata per impostazione predefinita. Il controllo automatico non sostituisce il collaudo con un partner reale prima dell’apertura. Autorizzare gli operatori per ruolo; proteggere login e creazione link da abusi, con limiti persistenti.
 - Verificare lo stato presso Stripe; collegare un webhook con firma e corpo originale, persistenza idempotente e riconciliazione. Non considerare riuscito un pagamento solo perché arriva il redirect. Registrare lo stato senza affidarsi alla pagina visitata dal cliente.
 - Verificare che identità cliente, importo, valuta, partner destinatario e commissione corrispondano in ogni passaggio. Definire rimborsi completi/parziali, eventuale storno del trasferimento, contestazioni e monitoraggio.
 - Aggiornare separatamente il mobile, oggi limitato a `cs_test_*`. Le tre rate dipendono da Klarna: se l'esclusività è un requisito, non aprire ai clienti finché il fornitore non la conferma.
