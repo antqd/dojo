@@ -1,4 +1,4 @@
-import { connectFromDavveroo, eligibleConnect, liveConfig, liveReadinessConfig, livePayment, makeLiveCheckout, paymentInput } from "./expopay-klarna-live.js";
+import { connectFromDavveroo, connectStatus, eligibleConnect, liveConfig, liveReadinessConfig, livePayment, makeLiveCheckout, paymentInput } from "./expopay-klarna-live.js";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { normalizedEmail, validEmail } from "./expopay-klarna.js";
 
@@ -55,9 +55,17 @@ export function createSharedBusiness({env=process.env,request=globalThis.fetch,n
   async function resolveConnect(s,proof){
     const check=await upstream("/api/portal/stripe/summary?limit=1",{headers:{Authorization:"Bearer "+proof}});
     if(check.status===401||check.status===403)return {expired:true};
-    if(check.status===404||check.status===422)return {accountId:null};
+    if(check.status===404)return {reason:"mapping"};
+    if(check.status===422){
+      let problem;
+      try{problem=(await check.json())?.error;}catch{}
+      return {reason:problem==="stripe_account_missing"?"missing":
+        problem==="stripe_connect_account_invalid"?"davveroo_not_visible":
+        problem==="stripe_connect_account_not_ready"?"stripe_incomplete":"mapping"};
+    }
     if(!check.ok)throw Error();
-    return {accountId:connectFromDavveroo(await check.json(),s.id)};
+    const accountId=connectFromDavveroo(await check.json(),s.id);
+    return accountId?{accountId}:{reason:"mapping"};
   }
   return async(req,res)=>{
     const secret=env.EXPOPAY_SHARED_BUSINESS_SECRET;
@@ -76,10 +84,10 @@ export function createSharedBusiness({env=process.env,request=globalThis.fetch,n
       const proof=unseal(secret,s);
       if(!proof)return denied();
       try{
-        const {expired,accountId}=await resolveConnect(s,proof);
+        const {expired,accountId,reason}=await resolveConnect(s,proof);
         if(expired)return denied();
-        const available=!!accountId && await eligibleConnect(stripeFor(readiness),readiness,accountId);
-        return state(!!live && available,available?(live?null:"verified_closed"):"connect");
+        const status=accountId?await connectStatus(stripeFor(readiness),readiness,accountId):reason;
+        return status==="ready"?state(!!live,live?null:"verified_closed"):state(false,status);
       }catch{return state(false,"unavailable");}
     }
     if(req.method!=="POST"){res.setHeader("Allow","GET, POST");return reply(res,405,{error:"Metodo non consentito."});}

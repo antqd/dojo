@@ -52,10 +52,17 @@ async function refresh(){
     const p=await api();signedIn(true);byId("company").textContent=p.name;
     if(p.mode==="shared"){
       byId("environment-badge").textContent="Accesso DavverooPay";
-      byId("connection").textContent=p.reason==="connect"
-        ?"Il conto Stripe Connect associato su DavverooPay non è ancora abilitato per gli incassi ExpoPay."
-        :p.reason==="unavailable"?"Non siamo riusciti a verificare lo stato del conto. Riprova con Aggiorna stato."
-        :p.reason==="verified_closed"?"Il conto Connect è stato verificato. Gli incassi Klarna sono ancora disattivati.":"Hai effettuato l’accesso con DavverooPay. Gli incassi ExpoPay non sono ancora abilitati.";
+      const explanations={
+        missing:"Nell’anagrafica DavverooPay di questa attività non è associato un conto Stripe Connect.",
+        mapping:"DavverooPay non ha restituito un conto Connect valido per questa attività. Controlla l’anagrafica in admin.",
+        davveroo_not_visible:"Il conto associato non risulta accessibile a DavverooPay su Stripe Connect.",
+        not_visible:"Il conto associato non risulta accessibile all’account Stripe di ExpoPay.",
+        country:"Il conto Connect associato non è registrato in Italia.",
+        stripe_incomplete:"Stripe vede il conto Connect, ma incassi, trasferimenti o accrediti non sono ancora tutti attivi.",
+        unavailable:"Non siamo riusciti a verificare lo stato del conto. Riprova con Aggiorna stato.",
+        verified_closed:"Il conto Connect è stato verificato. Gli incassi Klarna sono ancora disattivati.",
+      };
+      byId("connection").textContent=explanations[p.reason]??"Hai effettuato l’accesso con DavverooPay. Gli incassi ExpoPay non sono ancora abilitati.";
       byId("connect").hidden=true;byId("factory").hidden=true;byId("history").hidden=true;return;
     }
     mode=p.mode==="live"?"live":"test";

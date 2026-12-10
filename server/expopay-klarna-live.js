@@ -56,13 +56,19 @@ export function connectFromDavveroo(summary,bizId) {
   const own=summary.activities.filter(x=>x?.id===bizId);
   return own.length===1 && accountPattern.test(own[0].stripeAccountId||"") ? own[0].stripeAccountId : null;
 }
-export async function eligibleConnect(stripe,cfg,accountId) {
-  if(!accountPattern.test(accountId||"")||accountId===cfg.platform)return false;
+export async function connectStatus(stripe,cfg,accountId) {
+  if(!accountPattern.test(accountId||"")||accountId===cfg.platform)return "mapping";
   const platform=await stripe("account");
-  if(platform?.id!==cfg.platform||platform?.charges_enabled!==true)return false;
+  if(platform?.id!==cfg.platform||platform?.charges_enabled!==true)return "unavailable";
   const account=await stripe("accounts/"+accountId);
-  return account?.id===accountId && !account.deleted && account.country==="IT" && account.charges_enabled===true &&
-    account.payouts_enabled===true && account.capabilities?.transfers==="active";
+  if(!account || account.deleted || account.id!==accountId)return "not_visible";
+  if(account.country!=="IT")return "country";
+  if(account.charges_enabled!==true || account.payouts_enabled!==true ||
+     account.capabilities?.transfers!=="active")return "stripe_incomplete";
+  return "ready";
+}
+export async function eligibleConnect(stripe,cfg,accountId) {
+  return await connectStatus(stripe,cfg,accountId)==="ready";
 }
 export async function makeLiveCheckout(stripe,cfg,{bizId,accountId,name,payment}) {
   if(!/^[1-9][0-9]{0,9}$/.test(String(bizId))||!await eligibleConnect(stripe,cfg,accountId))return null;

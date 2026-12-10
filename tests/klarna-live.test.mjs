@@ -27,7 +27,7 @@ function fixtures(config={}){
     if(url.endsWith("/portal/me"))return json({ok:true,business:{id:bizId,name:"Attività Uno"}});
     if(url.includes("/portal/stripe/summary")){
       assert.equal(options.headers.Authorization,"Bearer header.payload.signature");
-      return json(config.summary??{ok:true,businessId:bizId,activities:[{id:bizId,stripeAccountId:accountId}]});
+      return json(config.summary??{ok:true,businessId:bizId,activities:[{id:bizId,stripeAccountId:accountId}]},config.summaryStatus??200);
     }
     if(url.endsWith("/api/auth/login"))return json({ok:true,user:{id:7,email:config.buyer??customer.email,roles:["customer"]}});
     if(url.endsWith("/v1/account"))return json({id:config.platform??env.EXPOPAY_LIVE_STRIPE_PLATFORM_ID,charges_enabled:true});
@@ -117,4 +117,21 @@ test("la sola verifica mostra il conto compatibile senza abilitare checkout o st
   assert.equal((await call(f.business,payment,cookie)).status,503);
   assert.equal((await call(f.business,{action:"list"},cookie)).status,503);
   assert.ok(!f.calls.some(x=>x.url.includes("/checkout/sessions")));
+});
+
+test("il pannello distingue assenza di collegamento, accesso Stripe e stato non attivo",async()=>{
+  for(const [config,reason] of [
+    [{summaryStatus:422,summary:{error:"stripe_account_missing"}},"missing"],
+    [{summaryStatus:422,summary:{error:"stripe_connect_account_invalid"}},"davveroo_not_visible"],
+    [{stripeStatus:404},"not_visible"],
+    [{payouts:false},"stripe_incomplete"],
+  ]){
+    const f=fixtures({...config,env:{EXPOPAY_LIVE_ENABLED:"0",EXPOPAY_LIVE_READINESS:"1"}});
+    const {cookie}=await call(f.business,merchant);
+    const status=(await call(f.business,null,cookie)).data;
+    assert.equal(status.reason,reason);
+    assert.equal(status.paymentsEnabled,false);
+    assert.ok(!f.calls.some(x=>x.url.includes("/checkout/sessions")));
+    assert.doesNotMatch(JSON.stringify(status),/acct_/);
+  }
 });
