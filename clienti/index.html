@@ -10,13 +10,13 @@
 <body>
   <header class="top">
     <a class="brand" href="/">ExpoPay<span> / Dojo</span></a>
-    <div class="top-actions"><span class="badge">Anteprima · Test</span><button type="button" class="quiet" id="logout" hidden>Esci</button></div>
+    <div class="top-actions"><span class="badge" id="environment-badge">ExpoPay</span><button type="button" class="quiet" id="logout" hidden>Esci</button></div>
   </header>
   <main>
     <div class="heading">
       <p class="eyebrow">Area clienti</p>
-      <h1>Paga in 3 rate</h1>
-      <p>Accedi con il tuo account cliente Davveroo e prova il checkout rateale.</p>
+      <h1>Paga con Klarna</h1>
+      <p>Accedi con il tuo account Davveroo per vedere il pagamento.</p>
     </div>
     <p id="message" aria-live="polite" class="notice" hidden></p>
     <div class="layout">
@@ -31,21 +31,21 @@
         </form>
       </section>
       <section class="card" aria-labelledby="order-title">
-        <div class="section-head"><h2 id="order-title">Il tuo pagamento</h2><span class="badge">Solo Klarna · Test</span></div>
+        <div class="section-head"><h2 id="order-title">Il tuo pagamento</h2><span class="badge">Solo Klarna</span></div>
         <p id="order-empty">Apri il link o scansiona il QR del partner, poi accedi con l’email indicata.</p>
         <div id="order" hidden>
           <p><strong id="order-description"></strong><br><span id="order-merchant"></span></p>
           <p>Importo totale: <strong id="order-total"></strong></p>
           <ol class="schedule" id="schedule"></ol>
-          <p class="fineprint">Le tre rate sono indicative. Klarna mostra al checkout le opzioni effettivamente disponibili. Non usare dati di pagamento reali in test.</p>
+          <p class="fineprint">Klarna mostra le opzioni di pagamento disponibili per te.</p>
           <p id="order-status" aria-live="polite"></p>
           <button type="button" class="quiet" id="refresh-order">Aggiorna stato</button>
         </div>
         <form id="checkout" hidden>
-          <label class="check"><input type="checkbox" name="confirm" required> Continua al checkout Klarna di test, senza addebiti reali.</label>
+          <label class="check"><input type="checkbox" name="confirm" required> <span id="checkout-confirm-label">Continua al checkout Klarna.</span></label>
           <button type="submit">Vai al checkout Klarna</button>
         </form>
-        <p id="stripe-off" class="fineprint" hidden>Checkout non disponibile: Stripe ExpoPay di test non è ancora configurato.</p>
+        <p id="stripe-off" class="fineprint" hidden>Checkout ExpoPay non disponibile.</p>
       </section>
     </div>
   </main>

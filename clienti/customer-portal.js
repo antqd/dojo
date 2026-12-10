@@ -9,6 +9,8 @@ const currentUrl = new URL(window.location.href);
 const paymentId = currentUrl.searchParams.get("pagamento");
 const cancelled = currentUrl.searchParams.get("esito") === "annullato";
 const money = new Intl.NumberFormat("it-IT", {style:"currency",currency:"EUR"});
+let checkoutMode = "test";
+byId("environment-badge").textContent=location.hostname==="www.expopay.it"?"ExpoPay":"Anteprima · Test";
 const statusText = { paid:"Pagamento di test confermato da Stripe. Nessun addebito reale.",
   pending:"Pagamento non ancora completato.", processing:"Pagamento in verifica. Attendi la conferma di Stripe.",
   expired:"Link scaduto. Chiedi un nuovo link al partner." };
@@ -46,11 +48,12 @@ function renderPayment(payment) {
   byId("order-description").textContent = payment.description;
   byId("order-merchant").textContent = payment.merchant;
   byId("order-total").textContent = money.format(payment.amountCents / 100);
-  byId("order-status").textContent = statusText[payment.status] || "Stato non disponibile.";
+  byId("order-status").textContent = (checkoutMode==="live" && payment.status==="paid" ? "Pagamento confermato da Stripe." : statusText[payment.status]) || "Stato non disponibile.";
   const base = Math.floor(payment.amountCents / 3);
   const schedule = byId("schedule");
   schedule.replaceChildren();
-  [base, base, payment.amountCents - 2*base].forEach((value,i)=>{
+  schedule.hidden = checkoutMode === "live";
+  if (checkoutMode === "test") [base, base, payment.amountCents - 2*base].forEach((value,i)=>{
     const line=document.createElement("li");
     const label=document.createElement("span");
     const total=document.createElement("strong");
@@ -64,6 +67,8 @@ function renderPayment(payment) {
 async function refresh() {
   try {
     const session = await api();
+    checkoutMode = session.mode === "live" ? "live" : "test";
+    byId("checkout-confirm-label").textContent=checkoutMode==="live"?"Continua al pagamento reale con Klarna.":"Continua al checkout di test Klarna, senza addebiti reali.";
     showSession(true, session.checkoutEnabled === true);
     if (session.checkoutEnabled && paymentId) {
       try { renderPayment((await api({action:"status",sessionId:paymentId})).payment); notice(); }
@@ -109,7 +114,9 @@ checkout.addEventListener("submit", async (event) => {
   notice();
   try {
     const value = await api({ action: "checkout", sessionId: paymentId, confirmed: new FormData(checkout).get("confirm") === "on" });
-    window.location.assign(value.url);
+    const target=new URL(value.url);
+    if(target.origin!=="https://checkout.stripe.com"||target.username||target.password)throw Error("Link Klarna non valido.");
+    window.location.assign(target.href);
   } catch (error) {
     if (error.status === 401) showSession(false);
     notice(error.message, true);

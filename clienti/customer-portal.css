@@ -4,3 +4,5 @@
 .schedule li span,.fineprint{font-size:.84rem}
 .schedule strong{white-space:nowrap;font-size:clamp(.84rem,3vw,1.05rem)}
 .section-head{flex-wrap:wrap}
+
+.schedule[hidden]{display:none}

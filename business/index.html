@@ -36,7 +36,7 @@
           <label for="amount">Importo totale (€)</label><input id="amount" name="amount" inputmode="decimal" maxlength="8" required>
           <label for="description">Descrizione</label><input id="description" name="description" minlength="2" maxlength="120" required>
           <label for="customer">Email Davveroo del cliente</label><input id="customer" name="email" type="email" maxlength="254" required>
-          <label class="check"><input name="confirm" type="checkbox" required> Confermo che è un pagamento di test.</label>
+          <label class="check"><input name="confirm" type="checkbox" required> <span id="payment-confirm-text">Confermo che è un pagamento di test.</span></label>
           <button type="submit">Genera link di pagamento</button>
         </form>
         <div id="result" hidden><label for="payment-link">Link per il cliente</label><input id="payment-link" readonly>
