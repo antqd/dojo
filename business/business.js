@@ -6,6 +6,8 @@ const login=byId("login"), payment=byId("payment");
 const euro=new Intl.NumberFormat("it-IT",{style:"currency",currency:"EUR"});
 const labels={pending:"In attesa",processing:"In elaborazione",expired:"Scaduto",paid:"Pagato"};
 let requestId=null, lastPayload=null;
+const publicSite=location.hostname==="www.expopay.it";
+byId("environment-badge").textContent=publicSite?"Accesso DavverooPay":"Ambiente di test";
 function note(message="",error=false){
   const n=byId("notice");n.hidden=!message;n.textContent=message;n.classList.toggle("error",error);
 }
@@ -48,6 +50,10 @@ function handle(error){
 async function refresh(){
   try{
     const p=await api();signedIn(true);byId("company").textContent=p.name;
+    if(p.mode==="shared"){
+      byId("connection").textContent="Hai effettuato l’accesso con DavverooPay. Gli incassi ExpoPay non sono ancora abilitati.";
+      byId("connect").hidden=true;byId("factory").hidden=true;byId("history").hidden=true;return;
+    }
     byId("connection").textContent=p.checkoutReady?"Conto Stripe abilitato in modalità test.":"Completa l’attivazione del conto Stripe.";
     byId("connect").hidden=p.checkoutReady;byId("factory").hidden=!(p.checkoutReady&&p.paymentsEnabled);byId("history").hidden=!p.paymentsEnabled;
     if(p.paymentsEnabled)await history();

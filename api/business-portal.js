@@ -1,3 +1,4 @@
+import { createSharedBusiness } from "../server/expopay-shared-business.js";
 import { businessConfig, businessCookie, checkAccess, identifyToken, inspectSession, isPartner, makeSession, sessionMatches, ttl } from "../server/expopay-business.js";
 import { asPayment, feeCents, makeKlarnaSession, normalizedEmail, validEmail } from "../server/expopay-klarna.js";
 
@@ -17,6 +18,7 @@ function linkedUrl(value) {
 }
 
 export function createBusinessPortal({env=process.env, request=globalThis.fetch, now=Date.now}={}) {
+  const shared = createSharedBusiness({env,request,now});
   async function stripe(key,path,options={}) {
     const r=await request("https://api.stripe.com/v1/"+path,{...options,redirect:"error",signal:AbortSignal.timeout(6000),
       headers:{Authorization:"Bearer "+key,...options.headers}});
@@ -29,6 +31,7 @@ export function createBusinessPortal({env=process.env, request=globalThis.fetch,
     res.setHeader("Cache-Control","private, no-store");
     res.setHeader("X-Content-Type-Options","nosniff");
     res.setHeader("X-Robots-Tag","noindex, nofollow");
+    if(env.VERCEL_ENV === "production") return shared(req,res);
     const cfg=businessConfig(env);
     if(!cfg) return json(res,503,{error:"Area attività non ancora attiva."});
     if(!["GET","POST"].includes(req.method)){res.setHeader("Allow","GET, POST");return json(res,405,{error:"Metodo non consentito."});}
