@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Area attività | ExpoPay</title>
+  <script type="module" src="./business.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">ExpoPay<span> / Dojo</span></a>
+    <div class="top-actions"><span class="badge">Ambiente di test</span><button id="leave" type="button" class="quiet" hidden>Esci</button></div>
+  </header>
+  <main>
+    <div class="heading"><p class="eyebrow">Area riservata</p><h1>Area attività</h1>
+      <p>Accesso con l’email e il codice che ti ha dato il team ExpoPay.</p></div>
+    <p class="notice" role="status" id="notice" hidden></p>
+    <section class="card narrow" id="access" hidden>
+      <h2>Accedi alla tua attività</h2>
+      <form id="login">
+        <label for="email">Email attività</label><input id="email" name="email" type="email" maxlength="254" autocomplete="username" required>
+        <label for="token">Codice attività</label><input id="token" name="token" type="password" maxlength="180" autocomplete="current-password" required>
+        <button type="submit">Accedi</button>
+      </form>
+    </section>
+    <div class="layout" id="private-area" hidden>
+      <section class="card">
+        <h2 id="company">Attività</h2><p id="connection"></p>
+        <button class="quiet" type="button" id="connect">Completa configurazione Stripe</button>
+        <button type="button" class="quiet" id="refresh">Aggiorna stato</button>
+      </section>
+      <section class="card" id="factory" hidden>
+        <h2>Crea un pagamento Klarna</h2>
+        <form id="payment">
+          <label for="amount">Importo totale (€)</label><input id="amount" name="amount" inputmode="decimal" maxlength="8" required>
+          <label for="description">Descrizione</label><input id="description" name="description" minlength="2" maxlength="120" required>
+          <label for="customer">Email Davveroo del cliente</label><input id="customer" name="email" type="email" maxlength="254" required>
+          <label class="check"><input name="confirm" type="checkbox" required> Confermo che è un pagamento di test.</label>
+          <button type="submit">Genera link di pagamento</button>
+        </form>
+        <div id="result" hidden><label for="payment-link">Link per il cliente</label><input id="payment-link" readonly>
+          <p><a id="open-payment" target="_blank" rel="noopener noreferrer">Apri link</a></p>
+          <img id="qr" hidden width="180" height="180" alt="QR pagamento">
+        </div>
+      </section>
+      <section class="card" id="history" hidden><h2>Pagamenti della tua attività</h2><p id="history-summary"></p><ul class="partners" id="payments"></ul></section>
+    </div>
+  </main>
+</body>
+</html>

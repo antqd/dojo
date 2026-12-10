@@ -1,0 +1,88 @@
+import QRCode from "qrcode";
+import "../admin/partner-admin.css";
+
+const byId=id=>document.getElementById(id);
+const login=byId("login"), payment=byId("payment");
+const euro=new Intl.NumberFormat("it-IT",{style:"currency",currency:"EUR"});
+const labels={pending:"In attesa",processing:"In elaborazione",expired:"Scaduto",paid:"Pagato"};
+let requestId=null, lastPayload=null;
+function note(message="",error=false){
+  const n=byId("notice");n.hidden=!message;n.textContent=message;n.classList.toggle("error",error);
+}
+async function api(body){
+  const r=await fetch("/api/business-portal",{cache:"no-store",credentials:"same-origin",...(body&&{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
+  })});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok) throw Object.assign(new Error(data.error||"Servizio non disponibile."),{status:r.status});
+  return data;
+}
+function signedIn(ok,allowLogin=true){
+  byId("access").hidden=ok||!allowLogin;byId("private-area").hidden=!ok;byId("leave").hidden=!ok;
+  if(!ok){login.reset();payment.reset();byId("result").hidden=true;byId("payment-link").value="";
+    byId("qr").removeAttribute("src");byId("qr").hidden=true;byId("open-payment").removeAttribute("href");
+    byId("payments").replaceChildren();requestId=lastPayload=null;}
+}
+function safePortal(value){
+  try{const u=new URL(value);return u.origin===location.origin && u.pathname==="/clienti" &&
+    /^\?pagamento=cs_test_[a-zA-Z0-9]{10,150}$/.test(u.search) && !u.hash ? u.href : null;}catch{return null;}
+}
+async function history(){
+  const {payments,partial}=await api({action:"list"});
+  const list=byId("payments");list.replaceChildren();
+  byId("history-summary").textContent=partial?"Mostra i tuoi pagamenti tra le ultime 100 sessioni ExpoPay.":payments.length?"Pagamenti di test recenti.":"Nessun pagamento di test trovato.";
+  for(const p of payments){
+    const row=document.createElement("li"), label=document.createElement("strong"), status=document.createElement("p");
+    label.textContent=p.description;status.textContent=euro.format(p.amountCents/100)+" · "+(labels[p.status]||"Non disponibile");
+    row.append(label,status);
+    const url=safePortal(p.link);
+    if(url&&p.status==="pending"){const a=document.createElement("a");a.href=url;a.textContent="Apri link per cliente";row.append(a);}
+    list.append(row);
+  }
+}
+function handle(error){
+  if(error.status===401)signedIn(false);
+  if(error.status===503)signedIn(false,false);
+  note(error.message,true);
+}
+async function refresh(){
+  try{
+    const p=await api();signedIn(true);byId("company").textContent=p.name;
+    byId("connection").textContent=p.checkoutReady?"Conto Stripe abilitato in modalità test.":"Completa l’attivazione del conto Stripe.";
+    byId("connect").hidden=p.checkoutReady;byId("factory").hidden=!(p.checkoutReady&&p.paymentsEnabled);byId("history").hidden=!p.paymentsEnabled;
+    if(p.paymentsEnabled)await history();
+  }catch(e){if(e.status===401){signedIn(false);return;}handle(e);}
+}
+async function withButton(button,fn){button.disabled=true;note();try{await fn();}catch(e){handle(e);}finally{button.disabled=false;}}
+login.addEventListener("submit",e=>{
+  e.preventDefault();const data=new FormData(login);
+  void withButton(login.querySelector("button"),async()=>{
+    await api({action:"login",email:data.get("email"),token:data.get("token").trim()});login.reset();await refresh();
+  });
+});
+byId("leave").addEventListener("click",e=>void withButton(e.currentTarget,async()=>{await api({action:"logout"});signedIn(false);}));
+byId("refresh").addEventListener("click",e=>void withButton(e.currentTarget,refresh));
+byId("connect").addEventListener("click",e=>void withButton(e.currentTarget,async()=>{
+  const {url}=await api({action:"onboard"});const dest=new URL(url);
+  if(dest.origin!=="https://connect.stripe.com"||dest.username||dest.password||!dest.pathname.startsWith("/setup/"))throw Error("Link Stripe non valido.");
+  location.assign(dest.href);
+}));
+payment.addEventListener("submit",e=>{
+  e.preventDefault();
+  void withButton(payment.querySelector("button"),async()=>{
+    const f=new FormData(payment), match=/^(\d{1,4})(?:[,.](\d{1,2}))?$/.exec(String(f.get("amount")).trim());
+    if(!match)throw Error("Inserisci un importo valido, per esempio 100,00.");
+    const amountCents=Number(match[1])*100+Number((match[2]||"").padEnd(2,"0"));
+    const data={action:"create-payment",amountCents,description:String(f.get("description")).trim(),email:String(f.get("email")).trim().toLowerCase(),confirmed:f.get("confirm")==="on"};
+    const signature=JSON.stringify(data);
+    if(signature!==lastPayload){requestId=crypto.randomUUID();lastPayload=signature;}
+    const {payment:created}=await api({...data,idempotency:requestId});
+    const url=safePortal(created.link);if(!url)throw Error("Link non valido.");
+    byId("payment-link").value=url;byId("open-payment").href=url;byId("result").hidden=false;
+    const qr=byId("qr");qr.removeAttribute("src");qr.hidden=true;
+    try{qr.src=await QRCode.toDataURL(url,{width:180,margin:1});qr.hidden=false;}catch{}
+    payment.reset();requestId=lastPayload=null;
+    try{await history();note("Link di test creato.");}catch{note("Link creato. Non ho potuto aggiornare lo storico: riprova con «Aggiorna stato».");}
+  });
+});
+void refresh();

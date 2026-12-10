@@ -44,10 +44,20 @@ function view(signedIn, showLogin = !signedIn) {
     fields.disabled = true;
     list.replaceChildren();
     hidePaymentPanel();
+    clearInvite();
   }
 }
 
-function renderPartners(partners) {
+const noteBusiness = (text) => notice(text);
+function clearInvite(){
+  const input=byId("business-invite-token");
+  input.value="";input.type="password";byId("business-invite-email").textContent="";
+  byId("business-invite").hidden=true;
+}
+byId("show-business-token").addEventListener("click",()=>{
+  const node=byId("business-invite-token");node.type=node.type==="password"?"text":"password";
+});
+function renderPartners(partners, businessEnabled) {
   list.replaceChildren();
   for (const partner of partners) {
     const row = document.createElement("li");
@@ -59,6 +69,27 @@ function renderPartners(partners) {
     const detail = document.createElement("p");
     detail.textContent = [partner.email, partner.country, partner.id].filter(Boolean).join(" · ");
     row.append(title, tag, detail);
+    if (businessEnabled) {
+      for (const [action,text] of [["issue-business-access","Genera codice attività"],["revoke-business-access","Revoca accesso"]]) {
+        const button=document.createElement("button");button.type="button";button.className="quiet";button.textContent=text;
+        button.addEventListener("click",async()=>{
+          if(!window.confirm(text+" per "+(partner.name||"questo partner")+"? I codici precedenti non saranno più validi."))return;
+          clearInvite();button.disabled=true;
+          try {
+            const result=await api({action,partnerId:partner.id,confirmed:true});
+            if(action==="issue-business-access"){
+              byId("business-invite-email").textContent="Email attività: "+result.email;
+              byId("business-invite-token").value=result.token;
+              byId("business-invite").hidden=false;
+              byId("business-invite").scrollIntoView();
+              noteBusiness("Codice generato. Nessuna email inviata.");
+            } else noteBusiness("Accesso revocato.");
+          }catch(error){if(error.status===401)view(false);notice(error.message,true);}
+          finally{button.disabled=false;}
+        });
+        row.append(button);
+      }
+    }
     list.append(row);
   }
   summary.textContent = partners.length === 0 ? "Nessun partner registrato." : `${partners.length} partner in modalità test.`;
@@ -77,7 +108,7 @@ async function refresh(clear = true) {
       list.replaceChildren();
       return;
     }
-    renderPartners(data.partners);
+    renderPartners(data.partners, data.businessEnabled === true);
     fields.disabled = false;
   } catch (error) {
     view(error.status === 502, error.status === 401 || error.status === 503);
