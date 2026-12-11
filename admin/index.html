@@ -4,26 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
-  <title>Area partner | ExpoPay</title>
+  <title>Esercenti | Admin ExpoPay</title>
   <script type="module" src="./partner-admin.js"></script>
 </head>
-<body>
+<body class="admin-page">
   <header class="top">
-    <a class="brand" href="/">ExpoPay<span> / Dojo</span></a>
+    <a class="brand" href="/admin"><span class="brand-mark" aria-hidden="true">E</span>ExpoPay</a>
     <div class="top-actions">
-      <span class="badge" id="admin-mode">ExpoPay</span>
+      <span class="badge" id="admin-mode" hidden></span>
       <button id="logout" type="button" class="quiet" hidden>Esci</button>
     </div>
   </header>
   <main>
     <div class="heading">
-      <p class="eyebrow">Area riservata</p>
-      <h1>Gestione partner</h1>
-      <p>Registra esercenti e verifica lo stato del loro conto Stripe Connect.</p>
+      <h1 id="page-title">Accesso amministratore</h1>
+      <p id="page-description">Accedi per gestire gli esercenti ExpoPay.</p>
     </div>
     <p id="message" aria-live="polite" class="notice" hidden></p>
-    <section id="login-panel" class="card narrow" aria-labelledby="access-title" hidden>
-      <h2 id="access-title">Accesso amministratore</h2>
+    <section id="login-panel" class="card narrow" aria-labelledby="page-title" hidden>
       <form id="login">
         <label for="admin-email">Email</label>
         <input id="admin-email" name="admin-email" type="email" maxlength="254" required autocomplete="username">
@@ -32,36 +30,94 @@
         <button type="submit">Accedi</button>
       </form>
     </section>
-    <div id="panel" class="layout" hidden>
-      <section id="business-invite" class="card" hidden>
-        <h2>Accesso attività</h2><p>Il codice è visibile una sola volta. Consegnalo all’attività tramite un canale sicuro.</p>
-        <p id="business-invite-email"></p>
-        <label for="business-invite-token">Codice attività</label><input id="business-invite-token" type="password" autocomplete="off" readonly>
-        <button id="show-business-token" class="quiet" type="button">Mostra o nascondi codice</button>
-        <p><a href="/business">Apri l’area attività</a></p>
+    <div id="panel" hidden>
+      <dl class="admin-metrics" aria-label="Riepilogo esercenti">
+        <div><dt>Esercenti registrati</dt><dd id="total-count">—</dd></div>
+        <div><dt>Connect attivi</dt><dd id="active-count">—</dd></div>
+        <div><dt>Da completare o in verifica</dt><dd id="pending-count">—</dd></div>
+      </dl>
+      <section class="directory" aria-labelledby="list-title">
+        <div class="directory-head">
+          <div>
+            <h2 id="list-title">Registro esercenti</h2>
+            <p id="summary" role="status">Caricamento…</p>
+          </div>
+          <div class="row-actions">
+            <button id="reload" type="button" class="quiet">Aggiorna</button>
+            <button id="new-partner" type="button" disabled><span aria-hidden="true">+</span> Nuovo esercente</button>
+          </div>
+        </div>
+        <div class="directory-filters">
+          <label for="partner-search">Cerca esercente
+            <input id="partner-search" type="search" placeholder="Ragione sociale, email o ID Connect" autocomplete="off">
+          </label>
+          <label for="status-filter">Stato Stripe
+            <select id="status-filter">
+              <option value="">Tutti gli stati</option>
+              <option value="active">Attivo</option>
+              <option value="pending">Da completare</option>
+              <option value="verification">In verifica</option>
+            </select>
+          </label>
+        </div>
+        <div class="table-scroll" id="table-scroll" tabindex="0" role="region" aria-label="Elenco esercenti" hidden>
+          <table>
+            <thead>
+              <tr><th scope="col">Esercente</th><th scope="col">Contatti</th><th scope="col">Stripe Connect</th><th scope="col">Stato Stripe</th><th scope="col">Accesso attività</th><th scope="col">Azioni</th></tr>
+            </thead>
+            <tbody id="partners"></tbody>
+          </table>
+        </div>
+        <div id="directory-empty" class="directory-empty" hidden>
+          <h3 id="empty-title"></h3>
+          <p id="empty-description"></p>
+          <button id="empty-action" class="quiet" type="button" hidden></button>
+        </div>
       </section>
-      <section class="card" aria-labelledby="register-title">
-        <h2 id="register-title">Nuovo partner</h2>
-        <p id="register-description">Crea un conto Stripe Express italiano per il partner.</p>
+      <dialog id="register-dialog" aria-labelledby="register-title">
+        <div class="dialog-header">
+          <div><h2 id="register-title">Nuovo esercente</h2><p id="register-description"></p></div>
+          <button class="quiet close-dialog" type="button" data-close="register-dialog" aria-label="Chiudi registrazione">×</button>
+        </div>
+        <p id="register-error" class="notice error" role="alert" hidden></p>
         <form id="partner-form">
           <fieldset id="partner-fields" disabled>
-            <label for="name">Ragione sociale</label>
-            <input id="name" name="name" required minlength="2" maxlength="120" autocomplete="organization">
-            <label for="email">Email del referente</label>
-            <input id="email" name="email" type="email" required maxlength="254" autocomplete="email">
+            <div class="form-grid">
+              <div><label for="name">Ragione sociale</label><input id="name" name="name" required minlength="2" maxlength="120" autocomplete="organization"></div>
+              <div><label for="email">Email del referente</label><input id="email" name="email" type="email" required maxlength="254" autocomplete="email"></div>
+              <div><label for="city">Comune <span>(facoltativo)</span></label><input id="city" name="city" maxlength="100" autocomplete="address-level2"></div>
+              <div><label for="phone">Telefono <span>(facoltativo)</span></label><input id="phone" name="phone" type="tel" maxlength="32" autocomplete="tel"></div>
+            </div>
             <label class="check"><input name="confirm" type="checkbox" required> <span id="register-confirm">Confermo la creazione del conto Stripe</span></label>
-            <button type="submit">Registra partner</button>
+            <div class="dialog-actions">
+              <button type="button" class="quiet" data-close="register-dialog">Annulla</button>
+              <button type="submit">Registra esercente</button>
+            </div>
           </fieldset>
         </form>
-      </section>
-      <section class="card" aria-labelledby="list-title">
-        <div class="section-head">
-          <h2 id="list-title">Partner registrati</h2>
-          <button id="reload" type="button" class="quiet">Aggiorna</button>
+      </dialog>
+      <dialog id="partner-dialog" aria-labelledby="partner-title">
+        <div class="dialog-header">
+          <div><h2 id="partner-title"></h2><p id="partner-subtitle"></p></div>
+          <button class="quiet close-dialog" type="button" data-close="partner-dialog" aria-label="Chiudi scheda esercente">×</button>
         </div>
-        <p id="summary">Caricamento…</p>
-        <ul id="partners"></ul>
-      </section>
+        <dl id="partner-details" class="partner-details"></dl>
+        <p id="partner-message" class="notice" role="status" hidden></p>
+        <section id="business-invite" class="invite" hidden>
+          <h3>Codice attività</h3>
+          <p>Il codice è visibile una sola volta. Consegnalo all’esercente tramite un canale sicuro.</p>
+          <label class="sr-only" for="business-invite-token">Codice attività</label>
+          <input id="business-invite-token" type="password" autocomplete="off" readonly>
+          <div class="row-actions">
+            <button id="show-business-token" class="quiet" type="button">Mostra codice</button>
+            <button id="copy-business-token" class="quiet" type="button">Copia codice</button>
+          </div>
+        </section>
+        <div class="dialog-actions" id="partner-actions" hidden>
+          <button id="revoke-access" type="button" class="quiet">Revoca accesso</button>
+          <button id="issue-access" type="button">Genera codice attività</button>
+        </div>
+      </dialog>
       <section id="payments-admin" class="card payment-card" aria-labelledby="payments-title" hidden>
         <div class="section-head"><h2 id="payments-title">Pagamenti Klarna</h2><button id="refresh-payments" type="button" class="quiet">Aggiorna stati</button></div>
         <p>Genera un link di prova da condividere con il cliente. L’importo è fissato dal partner e il cliente deve accedere con l’email indicata.</p>

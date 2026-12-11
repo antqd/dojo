@@ -78,6 +78,8 @@ test("creates a Stripe Express test partner, reads status, and reuses an existin
           expopay_source: form.get("metadata[expopay_source]"),
           expopay_partner_key: form.get("metadata[expopay_partner_key]"),
           expopay_partner_name: form.get("metadata[expopay_partner_name]"),
+          expopay_partner_city: form.get("metadata[expopay_partner_city]"),
+          expopay_partner_phone: form.get("metadata[expopay_partner_phone]"),
         }};
         return Response.json(partner);
       }
@@ -85,8 +87,9 @@ test("creates a Stripe Express test partner, reads status, and reuses an existin
     }
   });
   const cookie = await signIn(admin);
-  const body = { action: "create", name: " Negozio Demo ", email: "PARTNER@example.com", confirmed: true };
+  const body = { action: "create", name: " Negozio Demo ", email: "PARTNER@example.com", city: "Cosenza", phone: "+39 0984 123456", confirmed: true };
   assert.equal((await invoke(admin, { method: "POST", cookie, body: {...body, confirmed: false} })).status, 400);
+  assert.equal((await invoke(admin, { method: "POST", cookie, body: {...body, phone: "non valido"} })).status, 400);
   const result = await invoke(admin, { method: "POST", cookie, body });
   assert.equal(result.status, 201);
   assert.equal(result.data.partner.status, "pending");
@@ -95,8 +98,11 @@ test("creates a Stripe Express test partner, reads status, and reuses an existin
   assert.equal(creates, 1);
   partner.charges_enabled = true;
   partner.payouts_enabled = true;
+  partner.capabilities = {transfers:"active"};
+  partner.metadata.expopay_business_access_v1 = "9".repeat(64);
   const list = await invoke(admin, { cookie });
-  assert.deepEqual(list.data.partners, [{ id: "acct_demo1", name: "Negozio Demo", email: "partner@example.com", country: "IT", checkoutReady: false, status: "active" }]);
+  assert.deepEqual(list.data.partners, [{ id: "acct_demo1", name: "Negozio Demo", email: "partner@example.com", country: "IT",
+    city: "Cosenza", phone: "+39 0984 123456", accessEnabled: true, checkoutReady: true, status: "active" }]);
   assert.match(list.headers["cache-control"], /no-store/);
 });
 

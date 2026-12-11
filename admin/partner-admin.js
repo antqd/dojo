@@ -1,5 +1,6 @@
 import QRCode from "qrcode";
 import "./partner-admin.css";
+import "./registry.css";
 
 const endpoint = "/api/partner-admin";
 const byId = (id) => document.getElementById(id);
@@ -35,97 +36,271 @@ async function api(body) {
   return data;
 }
 
+const registerDialog = byId("register-dialog");
+const partnerDialog = byId("partner-dialog");
+const newPartner = byId("new-partner");
+const search = byId("partner-search");
+const statusFilter = byId("status-filter");
+const issueAccess = byId("issue-access");
+const revokeAccess = byId("revoke-access");
+const inviteCode = byId("business-invite-token");
+const formatCount = new Intl.NumberFormat("it-IT");
+let partners = [];
+let businessEnabled = false;
+let directoryReady = false;
+let selectedPartner = null;
+let accessWorking = false;
+
+function messageAt(id, message = "", error = false) {
+  const node = byId(id);
+  node.textContent = message;
+  node.hidden = !message;
+  node.classList.toggle("error", error);
+}
+
+function clearInvite() {
+  inviteCode.value = "";
+  inviteCode.type = "password";
+  byId("show-business-token").textContent = "Mostra codice";
+  byId("business-invite").hidden = true;
+}
+
 function view(signedIn, showLogin = !signedIn) {
   panel.hidden = !signedIn;
   logout.hidden = !signedIn;
+  byId("admin-mode").hidden = !signedIn;
   byId("login-panel").hidden = !showLogin;
+  byId("page-title").textContent = signedIn ? "Esercenti" : "Accesso amministratore";
+  byId("page-description").textContent = signedIn
+    ? "Registrazioni, accessi attività e stato Stripe Connect."
+    : "Accedi per gestire gli esercenti ExpoPay.";
   if (!signedIn) {
+    registerDialog.close();
+    partnerDialog.close();
+    clearInvite();
+    selectedPartner = null;
     form.reset();
-    fields.disabled = true;
+    fields.disabled = newPartner.disabled = true;
+    search.value = statusFilter.value = "";
+    partners = [];
+    directoryReady = businessEnabled = false;
     list.replaceChildren();
     hidePaymentPanel();
-    clearInvite();
   }
 }
 
-const noteBusiness = (text) => notice(text);
-function clearInvite(){
-  const input=byId("business-invite-token");
-  input.value="";input.type="password";byId("business-invite-email").textContent="";
-  byId("business-invite").hidden=true;
+function statusBadge(label, style) {
+  const badge = document.createElement("span");
+  badge.className = "status " + style;
+  badge.textContent = label;
+  return badge;
 }
-byId("show-business-token").addEventListener("click",()=>{
-  const node=byId("business-invite-token");node.type=node.type==="password"?"text":"password";
-});
-let liveMode = location.hostname === "www.expopay.it";
-function renderPartners(partners, businessEnabled) {
-  list.replaceChildren();
-  for (const partner of partners) {
-    const row = document.createElement("li");
-    const title = document.createElement("strong");
-    title.textContent = partner.name || "Partner";
-    const tag = document.createElement("span");
-    tag.className = "status";
-    tag.textContent = states[partner.status] || "Stato non disponibile";
-    const detail = document.createElement("p");
-    detail.textContent = [partner.email, partner.country, partner.id].filter(Boolean).join(" · ");
-    row.append(title, tag, detail);
-    if (businessEnabled) {
-      for (const [action,text] of [["issue-business-access","Genera codice attività"],["revoke-business-access","Revoca accesso"]]) {
-        const button=document.createElement("button");button.type="button";button.className="quiet";button.textContent=text;
-        button.addEventListener("click",async()=>{
-          if(!window.confirm(text+" per "+(partner.name||"questo partner")+"? I codici precedenti non saranno più validi."))return;
-          clearInvite();button.disabled=true;
-          try {
-            const result=await api({action,partnerId:partner.id,confirmed:true});
-            if(action==="issue-business-access"){
-              byId("business-invite-email").textContent="Email attività: "+result.email;
-              byId("business-invite-token").value=result.token;
-              byId("business-invite").hidden=false;
-              byId("business-invite").scrollIntoView();
-              noteBusiness("Codice generato. Nessuna email inviata.");
-            } else noteBusiness("Accesso revocato.");
-          }catch(error){if(error.status===401)view(false);notice(error.message,true);}
-          finally{button.disabled=false;}
-        });
-        row.append(button);
-      }
-    }
-    list.append(row);
+
+function addCell(row, text, secondary = "", options = {}) {
+  const cell = row.insertCell();
+  const primary = document.createElement(options.tag || "span");
+  primary.textContent = text || "—";
+  if (options.className) primary.className = options.className;
+  cell.append(primary);
+  if (secondary) {
+    const detail = document.createElement("span");
+    detail.className = "table-secondary";
+    detail.textContent = secondary;
+    cell.append(detail);
   }
-  summary.textContent = partners.length === 0 ? "Nessun partner registrato." : `${partners.length} partner registrati.`;
+  return cell;
 }
+
+function searchable(value) {
+  return String(value || "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("it");
+}
+
+function renderPartners() {
+  const active = partners.filter(partner => partner.status === "active").length;
+  byId("total-count").textContent = directoryReady ? formatCount.format(partners.length) : "—";
+  byId("active-count").textContent = directoryReady ? formatCount.format(active) : "—";
+  byId("pending-count").textContent = directoryReady ? formatCount.format(partners.length - active) : "—";
+  const terms = searchable(search.value).trim().split(/\s+/).filter(Boolean);
+  const filtered = partners.filter(partner => {
+    const fields = [partner.name, partner.email, partner.city, partner.phone, partner.id].map(searchable);
+    return (!statusFilter.value || partner.status === statusFilter.value) &&
+      terms.every(term => fields.some(field => field.includes(term)));
+  });
+  const fragment = document.createDocumentFragment();
+  for (const partner of filtered) {
+    const row = document.createElement("tr");
+    addCell(row, partner.name, [partner.city, partner.country].filter(Boolean).join(" · "), {tag:"strong",className:"table-main"});
+    addCell(row, partner.email, partner.phone);
+    addCell(row, partner.id, "", {tag:"code",className:"connect-id"});
+    row.insertCell().append(statusBadge(states[partner.status] || "Non disponibile", states[partner.status] ? partner.status : "off"));
+    const accessLabel = !businessEnabled ? "Non disponibile" : partner.accessEnabled ? "Codice emesso" : "Senza codice";
+    row.insertCell().append(statusBadge(accessLabel, partner.accessEnabled && businessEnabled ? "active" : "off"));
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "quiet";
+    button.textContent = "Gestisci";
+    button.setAttribute("aria-label", "Gestisci " + (partner.name || partner.id));
+    button.addEventListener("click", () => openPartner(partner));
+    row.insertCell().append(button);
+    fragment.append(row);
+  }
+  list.replaceChildren(fragment);
+  byId("table-scroll").hidden = !filtered.length;
+  byId("directory-empty").hidden = !directoryReady || filtered.length > 0;
+  if (!directoryReady) return;
+  summary.textContent = filtered.length === partners.length
+    ? (partners.length === 1 ? "1 esercente" : formatCount.format(partners.length) + " esercenti")
+    : formatCount.format(filtered.length) + " di " + formatCount.format(partners.length) + " esercenti";
+  byId("empty-title").textContent = partners.length ? "Nessun risultato" : "Nessun esercente registrato";
+  byId("empty-description").textContent = partners.length
+    ? "Cambia i filtri per trovare l’esercente."
+    : "Registra la prima attività per creare il suo conto Stripe Connect.";
+  const emptyAction = byId("empty-action");
+  emptyAction.hidden = !!filtered.length;
+  emptyAction.textContent = partners.length ? "Azzera filtri" : "Registra il primo esercente";
+}
+
+function openRegistration() {
+  if (newPartner.disabled) return;
+  messageAt("register-error");
+  registerDialog.showModal();
+  byId("name").focus();
+}
+
+function renderPartnerDetails() {
+  const partner = selectedPartner;
+  byId("partner-title").textContent = partner.name || "Esercente";
+  byId("partner-subtitle").textContent = [partner.city, partner.country].filter(Boolean).join(" · ");
+  const details = [
+    ["Email", partner.email],
+    ["Telefono", partner.phone],
+    ["ID Stripe Connect", partner.id],
+    ["Stato Stripe", states[partner.status]],
+    ["Accesso attività", businessEnabled ? (partner.accessEnabled ? "Codice emesso" : "Senza codice") : "Non disponibile"],
+  ];
+  byId("partner-details").replaceChildren(...details.map(([label, value]) => {
+    const item = document.createElement("div");
+    const term = document.createElement("dt");
+    term.textContent = label;
+    const description = document.createElement("dd");
+    description.textContent = value || "—";
+    item.append(term, description);
+    return item;
+  }));
+  byId("partner-actions").hidden = !businessEnabled;
+  issueAccess.textContent = partner.accessEnabled ? "Rigenera codice" : "Genera codice attività";
+  revokeAccess.hidden = !partner.accessEnabled;
+  issueAccess.disabled = accessWorking;
+  revokeAccess.disabled = accessWorking;
+}
+
+function openPartner(partner) {
+  selectedPartner = partner;
+  clearInvite();
+  messageAt("partner-message");
+  renderPartnerDetails();
+  partnerDialog.showModal();
+}
+
+async function changeAccess(revoke) {
+  if (!selectedPartner || accessWorking) return;
+  if ((revoke || selectedPartner.accessEnabled) &&
+      !window.confirm(revoke
+        ? "Revocare l’accesso per questo esercente? Il codice e le sessioni attive saranno invalidati."
+        : "Rigenerare il codice? Il codice precedente e le sessioni attive saranno invalidati.")) return;
+  clearInvite();
+  messageAt("partner-message");
+  accessWorking = true;
+  renderPartnerDetails();
+  try {
+    const result = await api({ action: revoke ? "revoke-business-access" : "issue-business-access",
+      partnerId: selectedPartner.id, confirmed: true });
+    selectedPartner.accessEnabled = !revoke;
+    if (!revoke) {
+      inviteCode.value = result.token;
+      byId("business-invite").hidden = false;
+    }
+    messageAt("partner-message", revoke ? "Accesso revocato." : "Codice generato. Nessuna email inviata.");
+    renderPartners();
+  } catch (error) {
+    if (error.status === 401) {
+      view(false);
+      notice(error.message, true);
+    } else messageAt("partner-message", error.message, true);
+  } finally {
+    accessWorking = false;
+    if (selectedPartner) renderPartnerDetails();
+  }
+}
+
+for (const button of document.querySelectorAll("[data-close]")) {
+  button.addEventListener("click", () => {
+    const dialog = byId(button.dataset.close);
+    if (dialog === partnerDialog && accessWorking) return;
+    if (dialog === registerDialog && fields.disabled) return;
+    dialog.close();
+  });
+}
+partnerDialog.addEventListener("cancel", event => { if (accessWorking) event.preventDefault(); });
+partnerDialog.addEventListener("close", clearInvite);
+registerDialog.addEventListener("cancel", event => { if (fields.disabled) event.preventDefault(); });
+newPartner.addEventListener("click", openRegistration);
+search.addEventListener("input", renderPartners);
+statusFilter.addEventListener("change", renderPartners);
+byId("empty-action").addEventListener("click", () => {
+  if (!partners.length) return openRegistration();
+  search.value = statusFilter.value = "";
+  renderPartners();
+  search.focus();
+});
+issueAccess.addEventListener("click", () => void changeAccess(false));
+revokeAccess.addEventListener("click", () => void changeAccess(true));
+byId("show-business-token").addEventListener("click", event => {
+  inviteCode.type = inviteCode.type === "password" ? "text" : "password";
+  event.currentTarget.textContent = inviteCode.type === "password" ? "Mostra codice" : "Nascondi codice";
+});
+byId("copy-business-token").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(inviteCode.value);
+    messageAt("partner-message", "Codice copiato.");
+  } catch {
+    inviteCode.type = "text";
+    byId("show-business-token").textContent = "Nascondi codice";
+    inviteCode.select();
+    messageAt("partner-message", "Codice selezionato. Copialo dal campo.");
+  }
+});
 
 async function refresh(clear = true) {
   if (clear) notice();
-  reload.disabled = true;
-  fields.disabled = true;
+  reload.disabled = fields.disabled = newPartner.disabled = true;
   try {
     const data = await api();
     view(true);
-    liveMode = data.mode === "live";
+    const liveMode = data.mode === "live";
     byId("admin-mode").textContent = liveMode ? "Produzione" : "Ambiente di test";
     byId("register-description").textContent = liveMode
-      ? "Crea un conto Stripe Express. L’attività completerà la verifica su Stripe."
-      : "Crea un conto Stripe Express in modalità test.";
+      ? "Crea un conto Stripe Express italiano. L’esercente completerà la verifica su Stripe."
+      : "Crea un conto Stripe Express italiano in modalità test.";
     byId("register-confirm").textContent = liveMode ? "Confermo la creazione del conto live" : "Confermo la creazione del conto di test";
     showPaymentPanel(data);
-    if (!data.configured) {
-      summary.textContent = "Configurazione Stripe ExpoPay incompleta.";
-      list.replaceChildren();
-      return;
-    }
-    renderPartners(data.partners, data.businessEnabled === true);
-    fields.disabled = false;
+    directoryReady = data.configured === true;
+    partners = data.partners;
+    businessEnabled = data.businessEnabled === true;
+    renderPartners();
+    if (!directoryReady) summary.textContent = "Configurazione Stripe ExpoPay incompleta.";
   } catch (error) {
-    view(error.status === 502, error.status === 401 || error.status === 503);
+    view(error.status === 502, error.status === 401);
     if (error.status !== 401) notice(error.message, true);
     if (error.status === 502) {
-      list.replaceChildren();
+      directoryReady = false;
+      partners = [];
+      renderPartners();
       summary.textContent = "Elenco non disponibile.";
     }
   } finally {
     reload.disabled = false;
+    fields.disabled = newPartner.disabled = !directoryReady;
   }
 }
 
@@ -165,21 +340,34 @@ form.addEventListener("submit", async (event) => {
   if (fields.disabled) return;
   const input = new FormData(form);
   fields.disabled = true;
-  reload.disabled = true;
-  logout.disabled = true;
-  notice();
+  messageAt("register-error");
   try {
-    const result = await api({ action: "create", name: input.get("name"), email: input.get("email"), confirmed: input.get("confirm") === "on" });
+    const result = await api({ action: "create", name: input.get("name"), email: input.get("email"),
+      city: input.get("city"), phone: input.get("phone"), confirmed: input.get("confirm") === "on" });
     form.reset();
-    notice(result.existing ? "Questo partner risulta già registrato." : "Partner registrato su Stripe.");
+    registerDialog.close();
+    search.value = statusFilter.value = "";
+    notice(result.existing ? "Esiste già un esercente con questa email." : "Esercente registrato su Stripe.");
     await refresh(false);
+    if (directoryReady) {
+      let partner = partners.find(item => item.id === result.partner.id);
+      if (!partner) {
+        partner = result.partner;
+        partners.unshift(partner);
+        renderPartners();
+      }
+      openPartner(partner);
+      if (businessEnabled && !partner.accessEnabled) {
+        messageAt("partner-message", "Genera il codice attività per consentire il primo accesso dell’esercente.");
+      }
+    }
   } catch (error) {
-    if (error.status === 401) view(false);
-    else fields.disabled = false;
-    notice(error.message, true);
+    if (error.status === 401) {
+      view(false);
+      notice(error.message, true);
+    } else messageAt("register-error", error.message, true);
   } finally {
-    reload.disabled = false;
-    logout.disabled = false;
+    fields.disabled = !directoryReady;
   }
 });
 

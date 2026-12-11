@@ -57,14 +57,20 @@ function response(res, status, body) {
 }
 
 const partnerKey = (email) => sha(source + ":" + email).toString("hex");
-const partnerSummary = (account) => ({
-  id: account.id,
-  name: account.metadata?.expopay_partner_name || account.business_profile?.name || "",
-  email: account.email || "",
-  country: account.country || "",
-  checkoutReady: account.charges_enabled === true && account.capabilities?.transfers === "active",
-  status: account.charges_enabled && account.payouts_enabled ? "active" : account.details_submitted ? "verification" : "pending",
-});
+function partnerSummary(account) {
+  const checkoutReady = account.charges_enabled === true && account.capabilities?.transfers === "active";
+  return {
+    id: account.id,
+    name: account.metadata?.expopay_partner_name || account.business_profile?.name || "",
+    email: account.email || "",
+    country: account.country || "",
+    city: account.metadata?.expopay_partner_city || "",
+    phone: account.metadata?.expopay_partner_phone || "",
+    accessEnabled: /^[a-f0-9]{64}$/.test(account.metadata?.[digestField] || ""),
+    checkoutReady,
+    status: checkoutReady && account.payouts_enabled === true ? "active" : account.details_submitted ? "verification" : "pending",
+  };
+}
 
 async function stripeFetch(request, key, path, options = {}) {
   const result = await request(`https://api.stripe.com/v1/${path}`, {
@@ -194,10 +200,16 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
       }
       if (body.action !== "create") return response(res, 400, { error: "Azione non valida." });
       const name = typeof body.name === "string" ? body.name.trim() : "";
-      const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+      const email = normalizedEmail(body.email);
+      const city = typeof body.city === "string" ? body.city.trim() : "";
+      const phone = typeof body.phone === "string" ? body.phone.trim() : "";
       if (name.length < 2 || name.length > 120 || [...name].some((char) => char.charCodeAt(0) < 32) ||
           email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return response(res, 400, { error: "Inserisci ragione sociale ed email valide." });
+      }
+      if (city.length > 100 || /[\u0000-\u001f\u007f]/.test(city) ||
+          (phone && (!/^[+\d(). /-]{4,32}$/.test(phone) || phone.replace(/\D/g, "").length < 4))) {
+        return response(res, 400, { error: "Controlla il comune e il numero di telefono." });
       }
       if (body.confirmed !== true) return response(res, 400, { error: "Conferma la creazione del conto Stripe." });
 
@@ -217,6 +229,8 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
         "metadata[expopay_partner_key]": key,
         "metadata[expopay_partner_name]": name,
       });
+      if (city) form.set("metadata[expopay_partner_city]", city);
+      if (phone) form.set("metadata[expopay_partner_phone]", phone);
       const account = await stripeFetch(request, cfg.stripeKey, "accounts", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `${marker}-${key}` },
