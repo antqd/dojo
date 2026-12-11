@@ -9,6 +9,8 @@ const form = byId("partner-form");
 const logout = byId("logout");
 const panel = byId("panel");
 const fields = byId("partner-fields");
+const connectChoice = byId("connect-choice");
+const connectId = byId("connect-id");
 const summary = byId("summary");
 const list = byId("partners");
 const reload = byId("reload");
@@ -171,11 +173,26 @@ function renderPartners() {
   emptyAction.textContent = partners.length ? "Azzera filtri" : "Registra il primo esercente";
 }
 
+function renderConnectChoice() {
+  const linking = connectChoice.value === "link-account";
+  byId("connect-id-field").hidden = !linking;
+  connectId.disabled = !linking;
+  connectId.required = linking;
+  byId("register-confirm").textContent = linking ? "Confermo il collegamento del conto Stripe"
+    : byId("admin-mode").textContent === "Produzione" ? "Confermo la creazione del conto live" : "Confermo la creazione del conto di test";
+}
+connectChoice.addEventListener("change", () => {
+  form.elements.confirm.checked = false;
+  messageAt("register-error");
+  renderConnectChoice();
+});
+
 function openRegistration() {
   if (newPartner.disabled) return;
   messageAt("register-error");
+  renderConnectChoice();
   registerDialog.showModal();
-  byId("name").focus();
+  connectChoice.focus();
 }
 
 function renderPartnerDetails() {
@@ -328,9 +345,9 @@ async function refresh(clear = true) {
     const liveMode = data.mode === "live";
     byId("admin-mode").textContent = liveMode ? "Produzione" : "Ambiente di test";
     byId("register-description").textContent = liveMode
-      ? "Crea un conto Stripe Express italiano. L’esercente completerà la verifica su Stripe."
-      : "Crea un conto Stripe Express italiano in modalità test.";
-    byId("register-confirm").textContent = liveMode ? "Confermo la creazione del conto live" : "Confermo la creazione del conto di test";
+      ? "Crea un conto Express italiano o collega un conto già accessibile a ExpoPay."
+      : "Crea o collega un conto Stripe Connect in modalità test.";
+    renderConnectChoice();
     showPaymentPanel(data);
     directoryReady = data.configured === true;
     partners = data.partners;
@@ -390,12 +407,15 @@ form.addEventListener("submit", async (event) => {
   fields.disabled = true;
   messageAt("register-error");
   try {
-    const result = await api({ action: "create", name: input.get("name"), email: input.get("email"),
+    const linking = input.get("connect-choice") === "link-account";
+    const result = await api({ action: linking ? "link-account" : "create",
+      ...(linking && {accountId:input.get("accountId")}), name: input.get("name"), email: input.get("email"),
       city: input.get("city"), phone: input.get("phone"), confirmed: input.get("confirm") === "on" });
     form.reset();
     registerDialog.close();
     search.value = statusFilter.value = "";
-    notice(result.existing ? "Esiste già un esercente con questa email." : "Esercente registrato su Stripe.");
+    notice(result.existing ? "L’esercente è già registrato."
+      : linking ? "Conto Stripe Connect collegato." : "Esercente registrato su Stripe.");
     await refresh(false);
     if (directoryReady) {
       let partner = partners.find(item => item.id === result.partner.id);

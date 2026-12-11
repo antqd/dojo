@@ -85,3 +85,6 @@
   .admin-page th:last-child, .admin-page td:last-child { padding-right: 12px; }
   .admin-page td:last-child button { padding-inline: 8px; font-size: .82rem; }
 }
+
+.connect-choice { display: grid; gap: 5px; margin-bottom: 5px; }
+.connect-choice small { color: var(--muted); font-size: .82rem; }

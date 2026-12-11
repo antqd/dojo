@@ -82,6 +82,18 @@
         <p id="register-error" class="notice error" role="alert" hidden></p>
         <form id="partner-form">
           <fieldset id="partner-fields" disabled>
+            <div class="connect-choice">
+              <label for="connect-choice">Conto Stripe Connect</label>
+              <select id="connect-choice" name="connect-choice">
+                <option value="create">Crea un nuovo conto</option>
+                <option value="link-account">Collega un conto esistente</option>
+              </select>
+            </div>
+            <div id="connect-id-field" class="connect-choice" hidden>
+              <label for="connect-id">ID conto Stripe Connect</label>
+              <input id="connect-id" name="accountId" type="text" maxlength="105" placeholder="acct_…" autocomplete="off" spellcheck="false" aria-describedby="connect-id-help" disabled>
+              <small id="connect-id-help">L’email inserita qui sotto deve coincidere con l’email del conto Stripe.</small>
+            </div>
             <div class="form-grid">
               <div><label for="name">Ragione sociale</label><input id="name" name="name" required minlength="2" maxlength="120" autocomplete="organization"></div>
               <div><label for="email">Email del referente</label><input id="email" name="email" type="email" required maxlength="254" autocomplete="email"></div>

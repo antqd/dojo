@@ -144,3 +144,55 @@ test("never falls back to the generic Davveroo Stripe key", async () => {
   const cookie=await signIn(admin);
   assert.equal((await invoke(admin,{cookie})).data.configured,false);
 });
+
+test("links an existing Connect account without creating or replacing a Stripe account", async () => {
+  const accountId = "acct_ExistingPartner";
+  const platformId = "acct_ExpoPlatform";
+  const email = "partner@example.com";
+  const account = {id:accountId, country:"IT", email, metadata:{reference:"existing-value"}};
+  let updates = 0;
+  let accessible = true;
+  const admin = createPartnerAdmin({
+    env, now:() => future, request:async (url, opts) => {
+      const path = new URL(url).pathname;
+      if (path === "/v1/account") return Response.json({id:platformId});
+      if (path === "/v1/accounts") {
+        assert.equal(opts.method, undefined, "linking must never create a Stripe account");
+        return Response.json({data:[account]});
+      }
+      assert.equal(path, "/v1/accounts/" + accountId);
+      if (!accessible) return Response.json({}, {status:404});
+      if (opts.method === "POST") {
+        updates++;
+        for (const [field, value] of opts.body) {
+          const key = /^metadata\[([^\]]+)\]$/.exec(field)?.[1];
+          assert.ok(key?.startsWith("expopay_"));
+          account.metadata[key] = value;
+        }
+      }
+      return Response.json(account);
+    },
+  });
+  const cookie = await signIn(admin);
+  const body = {action:"link-account", accountId, email, name:"Attività esistente", confirmed:true};
+  const link = (overrides = {}) => invoke(admin, {method:"POST", cookie, body:{...body,...overrides}});
+  assert.equal((await invoke(admin, {method:"POST", body})).status,401);
+  assert.equal((await link({accountId:"not-an-account"})).status,400);
+  assert.equal((await link({accountId:platformId})).status,422);
+  assert.equal((await link({email:"different@example.com"})).status,422);
+  accessible = false;
+  assert.equal((await link()).status,422);
+  accessible = true;
+  account.metadata.expopay_source = "other-registry";
+  assert.equal((await link()).status,409);
+  delete account.metadata.expopay_source;
+  assert.equal(updates,0);
+  const linked = await link();
+  assert.equal(linked.status,201);
+  assert.equal(linked.data.partner.id,accountId);
+  assert.equal(linked.data.partner.checkoutReady,false);
+  assert.equal(account.metadata.reference,"existing-value");
+  assert.equal((await link()).data.existing,true);
+  assert.equal((await link({accountId:"acct_AnotherPartner"})).status,409);
+  assert.equal(updates,1);
+});

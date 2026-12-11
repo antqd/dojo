@@ -83,8 +83,9 @@ async function stripeFetch(request, key, path, options = {}) {
     redirect: "error",
     signal: AbortSignal.timeout(6000),
   });
+  if (!result.ok) throw Object.assign(new Error("Stripe request did not succeed"), {status:result.status});
   const data = await result.json();
-  if (!result.ok || !data || typeof data !== "object") throw new Error("Stripe request did not succeed");
+  if (!data || typeof data !== "object") throw new Error("Invalid Stripe response");
   return data;
 }
 
@@ -209,7 +210,8 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
         if (setPassword) return response(res, 200, { url:passwordLoginLink(access, account.id) });
         return response(res, 200, { email:issued.email, token:issued.token, url:cfg.origin + "/business" });
       }
-      if (body.action !== "create") return response(res, 400, { error: "Azione non valida." });
+      const linking = body.action === "link-account";
+      if (body.action !== "create" && !linking) return response(res, 400, { error: "Azione non valida." });
       const name = typeof body.name === "string" ? body.name.trim() : "";
       const email = normalizedEmail(body.email);
       const city = typeof body.city === "string" ? body.city.trim() : "";
@@ -222,12 +224,71 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
           (phone && (!/^[+\d(). /-]{4,32}$/.test(phone) || phone.replace(/\D/g, "").length < 4))) {
         return response(res, 400, { error: "Controlla il comune e il numero di telefono." });
       }
-      if (body.confirmed !== true) return response(res, 400, { error: "Conferma la creazione del conto Stripe." });
+      const accountId = typeof body.accountId === "string" ? body.accountId.trim() : "";
+      if (linking && !accountPattern.test(accountId)) {
+        return response(res, 400, { error: "Inserisci un ID Stripe Connect valido, nel formato acct_…." });
+      }
+      if (body.confirmed !== true) return response(res, 400, {
+        error: linking ? "Conferma il collegamento del conto Stripe." : "Conferma la creazione del conto Stripe.",
+      });
 
       const key = partnerKey(email);
       const current = await listPartners(request, cfg.stripeKey, marker);
-      const existing = current.find((account) => account.metadata?.expopay_partner_key === key);
-      if (existing) return response(res, 200, { partner: partnerSummary(existing, businessConfig(env)), existing: true });
+      const existing = current.find(account => account.metadata?.expopay_partner_key === key ||
+        (linking && normalizedEmail(account.email) === email));
+      if (existing) {
+        if (linking && existing.id !== accountId) {
+          return response(res, 409, { error: "Questa email è già associata a un altro conto ExpoPay." });
+        }
+        if (!linking) return response(res, 200, { partner: partnerSummary(existing, businessConfig(env)), existing:true });
+      }
+
+      const metadata = new URLSearchParams({
+        "metadata[expopay_source]": marker,
+        "metadata[expopay_partner_key]": key,
+        "metadata[expopay_partner_name]": name,
+      });
+      if (city) metadata.set("metadata[expopay_partner_city]", city);
+      if (phone) metadata.set("metadata[expopay_partner_phone]", phone);
+
+      if (linking) {
+        const platformId = cfg.live?.platform ?? (await stripeFetch(request, cfg.stripeKey, "account")).id;
+        if (!accountPattern.test(platformId || "") || accountId === platformId) {
+          return response(res, 422, { error: "Inserisci il conto Connect dell’esercente, non il conto della piattaforma." });
+        }
+        const path = "accounts/" + accountId;
+        let account;
+        try {
+          account = await stripeFetch(request, cfg.stripeKey, path);
+        } catch (error) {
+          if ([403, 404].includes(error.status)) {
+            return response(res, 422, { error: "Il conto Connect non è accessibile dalla piattaforma ExpoPay." });
+          }
+          throw error;
+        }
+        if (account.id !== accountId || account.deleted || account.country !== "IT") {
+          return response(res, 422, { error: "Stripe non ha confermato un conto Connect italiano valido." });
+        }
+        if (normalizedEmail(account.email) !== email) {
+          return response(res, 422, { error: "L’email dell’esercente deve coincidere con quella del conto Stripe." });
+        }
+        if (account.metadata?.expopay_source === marker && account.metadata.expopay_partner_key === key) {
+          return response(res, 200, { partner:partnerSummary(account, businessConfig(env)), existing:true });
+        }
+        if (account.metadata?.expopay_source || account.metadata?.expopay_partner_key || account.metadata?.[digestField]) {
+          return response(res, 409, { error: "Questo conto Connect è già associato a un’altra registrazione." });
+        }
+        const updated = await stripeFetch(request, cfg.stripeKey, path, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: metadata,
+        });
+        if (updated.id !== accountId || updated.deleted || updated.country !== "IT" || normalizedEmail(updated.email) !== email ||
+            updated.metadata?.expopay_source !== marker || updated.metadata?.expopay_partner_key !== key) {
+          throw new Error("Stripe did not confirm the linked account");
+        }
+        return response(res, 201, { partner:partnerSummary(updated), existing:false });
+      }
 
       const form = new URLSearchParams({
         type: "express",
@@ -236,12 +297,8 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
         "business_profile[name]": name,
         "capabilities[card_payments][requested]": "true",
         "capabilities[transfers][requested]": "true",
-        "metadata[expopay_source]": marker,
-        "metadata[expopay_partner_key]": key,
-        "metadata[expopay_partner_name]": name,
       });
-      if (city) form.set("metadata[expopay_partner_city]", city);
-      if (phone) form.set("metadata[expopay_partner_phone]", phone);
+      for (const [field, value] of metadata) form.set(field, value);
       const account = await stripeFetch(request, cfg.stripeKey, "accounts", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `${marker}-${key}` },
