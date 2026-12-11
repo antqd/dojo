@@ -40,6 +40,7 @@ function showSession(signedIn, canCheckout = false, canLogin = true) {
   checkout.hidden = true;
   byId("order").hidden = true;
   byId("order-empty").hidden = false;
+  if(!signedIn)byId("order-empty").textContent="Apri il link ricevuto dall’attività, poi accedi con l’email indicata.";
   byId("stripe-off").hidden = !signedIn || canCheckout;
 }
 function renderPayment(payment) {
@@ -70,6 +71,10 @@ async function refresh() {
     checkoutMode = session.mode === "live" ? "live" : "test";
     byId("checkout-confirm-label").textContent=checkoutMode==="live"?"Continua al pagamento reale con Klarna.":"Continua al checkout di test Klarna, senza addebiti reali.";
     showSession(true, session.checkoutEnabled === true);
+    byId("order-empty").textContent=paymentId
+      ?"Il link del partner è stato rilevato."
+      :"Hai effettuato l’accesso. Per pagare, apri il link ricevuto dall’attività.";
+    if(!session.checkoutEnabled)notice();
     if (session.checkoutEnabled && paymentId) {
       try { renderPayment((await api({action:"status",sessionId:paymentId})).payment); notice(); }
       catch (error) { notice(error.message,true); }

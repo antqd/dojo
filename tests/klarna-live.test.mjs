@@ -173,3 +173,22 @@ test("un collegamento separato non accessibile su Stripe non ripiega su un altro
   assert.equal((await call(f.business,payment,cookie)).status,422);
   assert.ok(!f.calls.some(c=>c.url.endsWith("/checkout/sessions")||c.url.includes("/portal/stripe/summary")));
 });
+
+test("il cliente può accedere in produzione anche quando il checkout è spento",async()=>{
+  const f=fixtures({env:{EXPOPAY_LIVE_ENABLED:"0"}});
+  const login=await call(f.customer,customer);
+  assert.equal(login.status,200);
+  assert.equal((await call(f.customer,null,login.cookie)).data.checkoutEnabled,false);
+  assert.equal((await call(f.customer,{action:"checkout",sessionId,confirmed:true},login.cookie)).status,503);
+  assert.ok(!f.calls.some(c=>c.url.startsWith("https://api.stripe.com")));
+});
+test("il cliente può leggere lo stato, ma non aprire checkout se Stripe non conferma il destinatario",async()=>{
+  for(const config of [{stripeStatus:404},{payouts:false}]){
+    const f=fixtures(config),{cookie}=await call(f.customer,customer);
+    assert.equal((await call(f.customer,{action:"status",sessionId},cookie)).status,200);
+    const redirect=await call(f.customer,{action:"checkout",sessionId,confirmed:true},cookie);
+    assert.equal(redirect.status,409);
+    assert.equal(redirect.data.url,undefined);
+    assert.ok(f.calls.every(c=>!c.url.startsWith("https://api.stripe.com")||!c.options.method));
+  }
+});

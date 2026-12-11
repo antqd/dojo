@@ -1,4 +1,4 @@
-import { liveConfig, livePayment, liveCheckoutUrl, liveSessionPattern } from "../server/expopay-klarna-live.js";
+import { eligibleConnect, liveConfig, livePayment, liveCheckoutUrl, liveSessionPattern } from "../server/expopay-klarna-live.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import process from "node:process";
@@ -71,7 +71,7 @@ export function createCustomerPortal({ env = process.env, request = globalThis.f
     let body;
     try { body = typeof req.body === "string" ? JSON.parse(req.body) : req.body; }
     catch { return json(res, 400, { error: "Richiesta non valida." }); }
-    if (!body || typeof body !== "object") return json(res, 400, { error: "Richiesta non valida." });
+    if (!body || typeof body !== "object" || Array.isArray(body) || Buffer.byteLength(JSON.stringify(body)) > 4096) return json(res, 400, { error: "Richiesta non valida." });
 
     try {
       if (body.action === "logout") {
@@ -103,11 +103,14 @@ export function createCustomerPortal({ env = process.env, request = globalThis.f
       if (!cfg.stripe) return json(res, 503, { error: "Checkout ExpoPay non attivo." });
       const headers = { Authorization: `Bearer ${cfg.stripe}` };
       if (body.action === "checkout" || body.action === "status") {
+        let ownerAccount;
         if (typeof body.sessionId !== "string" || !(cfg.live ? liveSessionPattern : sessionIdPattern).test(body.sessionId))
           return json(res, 400, { error: "Link di pagamento non valido." });
         if (cfg.live) {
           const owner = await readJson(request, "https://api.stripe.com/v1/account", { headers });
-          if (!owner.ok || (await owner.json()).id !== cfg.live.platform) throw Error();
+          if (!owner.ok) throw Error();
+          ownerAccount = await owner.json();
+          if (ownerAccount?.id !== cfg.live.platform) throw Error();
         }
         const upstream = await readJson(request, `${stripeBase}/${body.sessionId}`, { headers });
         const data = await upstream.json();
@@ -123,6 +126,18 @@ export function createCustomerPortal({ env = process.env, request = globalThis.f
         if (body.confirmed !== true) return json(res, 400, { error: "Conferma di voler aprire il checkout Klarna." });
         const url = cfg.live ? liveCheckoutUrl(data.url,data.id) : stripeCheckoutUrl(data.url);
         if (payment.status !== "pending" || !url) return json(res, 409, { error: "Il checkout non è più aperto. Aggiorna lo stato." });
+        if (cfg.live) {
+          const readableConnect = async (path) => {
+            if (path === "account") return ownerAccount;
+            const connected = await readJson(request, "https://api.stripe.com/v1/" + path, { headers });
+            if ([403, 404].includes(connected.status)) return null;
+            if (!connected.ok) throw Error();
+            return connected.json();
+          };
+          if (!await eligibleConnect(readableConnect, cfg.live, data.metadata.partner_id)) {
+            return json(res, 409, { error: "Il conto del partner non è abilitato. Non è stato avviato alcun pagamento." });
+          }
+        }
         return json(res, 200, { url });
       }
       return json(res, 400, { error: "Azione non valida." });
