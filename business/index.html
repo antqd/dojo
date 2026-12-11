@@ -14,7 +14,7 @@
   </header>
   <main>
     <div class="heading"><p class="eyebrow">Area riservata</p><h1>Area attività</h1>
-      <p>Accedi con l’email e il codice della tua attività.</p></div>
+      <p>Accedi con l’email e il codice che hai ricevuto per la tua attività.</p></div>
     <p class="notice" role="status" id="notice" hidden></p>
     <section class="card narrow" id="access" hidden>
       <h2>Accedi alla tua attività</h2>
@@ -34,8 +34,8 @@
         <h2>Crea un pagamento Klarna</h2>
         <form id="payment">
           <label for="amount">Importo totale (€)</label><input id="amount" name="amount" inputmode="decimal" maxlength="8" required>
-          <label for="description">Descrizione</label><input id="description" name="description" minlength="2" maxlength="120" required>
-          <label for="customer">Email Davveroo del cliente</label><input id="customer" name="email" type="email" maxlength="254" required>
+          <label for="description">Prodotto o servizio</label><input id="description" name="description" minlength="2" maxlength="120" required>
+          <div id="customer-field"><label for="customer">Email Davveroo del cliente</label><input id="customer" name="email" type="email" maxlength="254" required></div>
           <label class="check"><input name="confirm" type="checkbox" required> <span id="payment-confirm-text">Confermo che è un pagamento di test.</span></label>
           <button type="submit">Genera link di pagamento</button>
         </form>

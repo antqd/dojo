@@ -1,3 +1,5 @@
+import { connectStatus, independentPayment, independentPaymentInput, makeLiveCheckout } from "../server/expopay-klarna-live.js";
+import { paymentLink } from "../server/expopay-payment-link.js";
 import { createSharedBusiness } from "../server/expopay-shared-business.js";
 import { businessConfig, businessCookie, checkAccess, identifyToken, inspectSession, isPartner, makeSession, sessionMatches, ttl } from "../server/expopay-business.js";
 import { asPayment, feeCents, makeKlarnaSession, normalizedEmail, validEmail } from "../server/expopay-klarna.js";
@@ -22,7 +24,7 @@ export function createBusinessPortal({env=process.env, request=globalThis.fetch,
   async function stripe(key,path,options={}) {
     const r=await request("https://api.stripe.com/v1/"+path,{...options,redirect:"error",signal:AbortSignal.timeout(6000),
       headers:{Authorization:"Bearer "+key,...options.headers}});
-    if(r.status===404 && path.startsWith("accounts/")) return null;
+    if([403,404].includes(r.status) && path.startsWith("accounts/")) return null;
     if(!r.ok) throw Error("stripe_request_failed");
     return r.json();
   }
@@ -31,8 +33,8 @@ export function createBusinessPortal({env=process.env, request=globalThis.fetch,
     res.setHeader("Cache-Control","private, no-store");
     res.setHeader("X-Content-Type-Options","nosniff");
     res.setHeader("X-Robots-Tag","noindex, nofollow");
-    if(env.VERCEL_ENV === "production") return shared(req,res);
     const cfg=businessConfig(env);
+    if(env.VERCEL_ENV === "production" && !env.EXPOPAY_INDEPENDENT_SESSION_SECRET) return shared(req,res);
     if(!cfg) return json(res,503,{error:"Area attività non ancora attiva."});
     if(!["GET","POST"].includes(req.method)){res.setHeader("Allow","GET, POST");return json(res,405,{error:"Metodo non consentito."});}
     let body;
@@ -46,11 +48,14 @@ export function createBusinessPortal({env=process.env, request=globalThis.fetch,
     }
     const denied=()=>json(res,401,{error:"Email o codice attività non validi, oppure sessione scaduta."});
     try{
+      const stripeAccount = (path, options) => stripe(cfg.key, path, options);
+      const confirmedPlatform = async () => !cfg.live || (await stripeAccount("account")).id === cfg.platform;
       if(body?.action==="login"){
         const email=normalizedEmail(body.email), code=identifyToken(body.token);
         if(!validEmail(email)||!code) return denied();
+        if (!await confirmedPlatform()) return json(res, 503, {error:"Stripe non ha confermato la piattaforma ExpoPay."});
         const account=await stripe(cfg.key,"accounts/"+code[1]);
-        if(!isPartner(account,code[1]) || !checkAccess(cfg,account,email,code[2])) return denied();
+        if(!isPartner(account,code[1],cfg) || !checkAccess(cfg,account,email,code[2])) return denied();
         res.setHeader("Set-Cookie",businessCookie(cfg,makeSession(cfg,account,now),ttl));
         return json(res,200,{ok:true});
       }
@@ -59,6 +64,31 @@ export function createBusinessPortal({env=process.env, request=globalThis.fetch,
       const account=await stripe(cfg.key,"accounts/"+session.id);
       if(!sessionMatches(cfg,account,session)) return denied();
       const name=String(account.metadata.expopay_partner_name || account.business_profile?.name || "Attività ExpoPay");
+      if (cfg.live) {
+        const status = await connectStatus(path => path === "accounts/" + session.id ? account : stripeAccount(path), cfg, session.id);
+        const checkoutReady = status === "ready";
+        if (req.method === "GET") return json(res, 200, {name, mode:"independent", checkoutReady, paymentsEnabled:cfg.payments,
+          canOnboard:status === "stripe_incomplete", reason:status});
+        if (body.action === "onboard" && status !== "stripe_incomplete") {
+          return json(res, 422, {error:"Onboarding Stripe non disponibile per questo conto."});
+        }
+        if (body.action !== "onboard") {
+          if (!cfg.payments) return json(res, 503, {error:"Gli incassi Klarna non sono attivi."});
+          if (!checkoutReady) return json(res, 422, {error:"Stripe non ha confermato un conto Connect abilitato per questa attività."});
+          const withLink = order => ({...order, link:paymentLink(cfg, order.id)});
+          if (body.action === "list") {
+            const recent = await stripeAccount("checkout/sessions?limit=100");
+            if (!Array.isArray(recent.data)) throw Error();
+            return json(res, 200, {payments:recent.data.map(item => independentPayment(item, session.id)).filter(Boolean).map(withLink), partial:recent.has_more === true});
+          }
+          if (body.action !== "create-payment") return json(res, 400, {error:"Azione non valida."});
+          const payment = independentPaymentInput(body);
+          if (!payment) return json(res, 400, {error:"Controlla importo, descrizione del prodotto e conferma."});
+          const order = await makeLiveCheckout(stripeAccount, cfg, {accountId:session.id, name, payment});
+          return order ? json(res, 201, {payment:withLink(order)})
+            : json(res, 422, {error:"Stripe non ha confermato il conto Connect dell’attività."});
+        }
+      }
       if(req.method==="GET") return json(res,200,{name,checkoutReady:ready(account),paymentsEnabled:cfg.payments});
       if(body.action==="onboard"){
         const r=await stripe(cfg.key,"account_links",form({account:session.id,type:"account_onboarding",

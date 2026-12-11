@@ -18,7 +18,12 @@ function settings(env) {
     const email = normalizedEmail(env.EXPOPAY_ADMIN_EMAIL);
     if (!validEmail(email)) return;
     if (!/^[0-9a-f]{64}$/.test(code ?? "") || !/^[0-9a-f]{64}$/.test(secret ?? "") || code === secret) return;
-    return { origin: url.origin, local, email, code, secret, stripeKey: stripeKey(env), checkoutEnabled: env.EXPOPAY_CUSTOMER_ORIGIN === url.origin };
+    const access = businessConfig(env);
+    const production = env.VERCEL_ENV === "production";
+    const live = production && access?.origin === url.origin ? access : null;
+    return { origin: url.origin, local, email, code, secret, live, production,
+      stripeKey: production ? live?.key : stripeKey(env),
+      checkoutEnabled: !production && env.EXPOPAY_CUSTOMER_ORIGIN === url.origin };
   } catch {
     return undefined;
   }
@@ -73,7 +78,7 @@ async function stripeFetch(request, key, path, options = {}) {
   return data;
 }
 
-async function listPartners(request, key) {
+async function listPartners(request, key, marker = source) {
   const partners = [];
   let cursor;
   for (let page = 0; page < 10; page++) {
@@ -82,7 +87,7 @@ async function listPartners(request, key) {
     const results = await stripeFetch(request, key, `accounts?${query}`);
     if (!Array.isArray(results.data)) throw new Error("Invalid Stripe list");
     for (const account of results.data) {
-      if (account.metadata?.expopay_source === source) partners.push(account);
+      if (account.metadata?.expopay_source === marker) partners.push(account);
     }
     if (!results.has_more) return partners;
     const next = results.data.at(-1)?.id;
@@ -134,14 +139,18 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
     if (!authenticated(req, cfg, now)) return response(res, 401, { error: "Accedi per continuare." });
     if (!cfg.stripeKey) {
       return req.method === "GET"
-        ? response(res, 200, { configured: false, partners: [] })
-        : response(res, 503, { error: "Configura una chiave Stripe di test sul server." });
+        ? response(res, 200, { configured: false, partners: [], ...(cfg.production && {mode:"live"}) })
+        : response(res, 503, { error: "Configurazione Stripe ExpoPay incompleta." });
     }
 
     try {
+      const marker = cfg.live?.source ?? source;
+      if (cfg.live && (await stripeFetch(request, cfg.stripeKey, "account")).id !== cfg.live.platform) {
+        return response(res, 503, { error: "Stripe non ha confermato la piattaforma ExpoPay." });
+      }
       if (req.method === "GET") {
-        const partners = await listPartners(request, cfg.stripeKey);
-        return response(res, 200, { configured: true, checkoutEnabled: cfg.checkoutEnabled, businessEnabled: !!businessConfig(env), partners: partners.map(partnerSummary) });
+        const partners = await listPartners(request, cfg.stripeKey, marker);
+        return response(res, 200, { configured: true, mode: cfg.live ? "live" : "test", checkoutEnabled: cfg.checkoutEnabled, businessEnabled: !!businessConfig(env), partners: partners.map(partnerSummary) });
       }
       if (["create-payment", "list-payments"].includes(body.action)) {
         if (!cfg.checkoutEnabled) return response(res, 503, { error: "Configura l’area clienti sullo stesso dominio dell’admin." });
@@ -170,7 +179,7 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
         if (!accountPattern.test(body.partnerId || "") || body.confirmed !== true) return response(res, 400, { error: "Seleziona il partner e conferma." });
         const path = "accounts/" + body.partnerId;
         const account = await stripeFetch(request, access.key, path);
-        if (!isPartner(account, body.partnerId)) return response(res, 404, { error: "Partner ExpoPay non trovato." });
+        if (!isPartner(account, body.partnerId, access)) return response(res, 404, { error: "Partner ExpoPay non trovato." });
         const revoke = body.action === "revoke-business-access";
         const issued = revoke ? null : createAccess(access, account);
         if (!revoke && !issued) return response(res, 422, { error: "Verifica l’email del partner su Stripe." });
@@ -178,7 +187,7 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
           method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: new URLSearchParams({ ["metadata[" + digestField + "]"]: issued?.digest || "" }),
         });
-        if (!isPartner(updated, body.partnerId) || String(updated.metadata[digestField] ?? "") !== (issued?.digest || "")) {
+        if (!isPartner(updated, body.partnerId, access) || String(updated.metadata[digestField] ?? "") !== (issued?.digest || "")) {
           throw Error("unconfirmed_metadata_update");
         }
         return response(res, 200, revoke ? { ok: true } : { email: issued.email, token: issued.token, url: cfg.origin + "/business" });
@@ -190,10 +199,10 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
           email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return response(res, 400, { error: "Inserisci ragione sociale ed email valide." });
       }
-      if (body.confirmed !== true) return response(res, 400, { error: "Conferma la creazione del conto di test." });
+      if (body.confirmed !== true) return response(res, 400, { error: "Conferma la creazione del conto Stripe." });
 
       const key = partnerKey(email);
-      const current = await listPartners(request, cfg.stripeKey);
+      const current = await listPartners(request, cfg.stripeKey, marker);
       const existing = current.find((account) => account.metadata?.expopay_partner_key === key);
       if (existing) return response(res, 200, { partner: partnerSummary(existing), existing: true });
 
@@ -204,16 +213,18 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
         "business_profile[name]": name,
         "capabilities[card_payments][requested]": "true",
         "capabilities[transfers][requested]": "true",
-        "metadata[expopay_source]": source,
+        "metadata[expopay_source]": marker,
         "metadata[expopay_partner_key]": key,
         "metadata[expopay_partner_name]": name,
       });
       const account = await stripeFetch(request, cfg.stripeKey, "accounts", {
         method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `${source}-${key}` },
+        headers: { "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `${marker}-${key}` },
         body: form,
       });
-      if (!/^acct_[a-zA-Z0-9]+$/.test(account.id ?? "")) throw new Error("Invalid Stripe account");
+      if (!accountPattern.test(account.id || "") || (cfg.live && !isPartner(account, account.id, cfg.live))) {
+        throw new Error("Invalid Stripe account");
+      }
       return response(res, 201, { partner: partnerSummary(account), existing: false });
     } catch {
       return response(res, 502, { error: "Stripe non ha confermato l’operazione. Aggiorna l’elenco prima di riprovare." });

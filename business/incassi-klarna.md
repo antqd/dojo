@@ -1,4 +1,19 @@
-# ExpoPay: checkout solo Klarna con accesso DavverooPay
+# Incassi Klarna ExpoPay
+
+In produzione, l’amministratore registra un nuovo conto Stripe Express su `/admin`, genera il codice attività e lo consegna all’esercente. L’esercente entra su `/business` con l’email registrata e il codice ExpoPay, poi completa la verifica sul sito Stripe. La revoca del codice invalida anche le sessioni attività già aperte.
+
+Quando Stripe abilita il conto, l’esercente inserisce prodotto e importo e genera un link condivisibile. Il destinatario apre il link senza account ExpoPay o Davveroo. ExpoPay verifica il destinatario Connect prima di creare il checkout e prima di inviare il cliente a Stripe. Il checkout offre solo Klarna e l’esercente consulta lo stato dal proprio pannello o da Stripe.
+
+Configurazione Vercel Production del flusso ExpoPay indipendente:
+
+- `EXPOPAY_ADMIN_ORIGIN`, `EXPOPAY_ADMIN_EMAIL`, `EXPOPAY_ADMIN_ACCESS_CODE` e `EXPOPAY_ADMIN_SESSION_SECRET` governano l’accesso admin.
+- `EXPOPAY_STRIPE_SECRET_KEY` e `EXPOPAY_LIVE_STRIPE_PLATFORM_ID` identificano la piattaforma live ExpoPay. Una chiave con restrizioni deve consentire la gestione dei conti Connect, la creazione dei link di onboarding e la lettura e creazione delle sessioni Checkout.
+- `EXPOPAY_INDEPENDENT_SESSION_SECRET` abilita il portale indipendente e firma sessioni e link. La rotazione invalida codici, sessioni e link emessi prima della rotazione.
+- `EXPOPAY_INDEPENDENT_PAYMENTS=1` abilita la generazione e l’apertura dei link ExpoPay. Disabilitarlo blocca le nuove aperture da ExpoPay. Una sessione Stripe già aperta segue le regole e la scadenza di Stripe.
+
+I link storici nominativi continuano a usare `/clienti` e le rispettive impostazioni. Il portale indipendente registra i nuovi esercenti nei metadati dei conti Stripe ExpoPay. Le credenziali attività e i conti DavverooPay restano nel loro sistema.
+
+## Flusso precedente e conti DavverooPay
 
 - Usa il login attività DavverooPay e il profilo verificato. Il back-end ExpoPay ricava il conto Connect da `/api/portal/stripe/summary?limit=1` con il token Davveroo server-side protetto nella sessione. Non importa storico, saldo o conto dal browser, e non modifica il database Davveroo.
 - Per creare una sessione legge il conto piattaforma e il conto Connect con la chiave ExpoPay. Se l'ID piattaforma non coincide, la connessione non è accessibile o il conto non riceve pagamenti/trasferimenti/accrediti, interrompe senza alternativo o ripiego.

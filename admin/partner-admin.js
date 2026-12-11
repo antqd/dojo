@@ -11,7 +11,7 @@ const fields = byId("partner-fields");
 const summary = byId("summary");
 const list = byId("partners");
 const reload = byId("reload");
-const states = { pending: "Da completare", verification: "In verifica", active: "Attivo in test" };
+const states = { pending: "Da completare", verification: "In verifica", active: "Attivo" };
 
 function notice(text = "", error = false) {
   const node = byId("message");
@@ -57,6 +57,7 @@ function clearInvite(){
 byId("show-business-token").addEventListener("click",()=>{
   const node=byId("business-invite-token");node.type=node.type==="password"?"text":"password";
 });
+let liveMode = location.hostname === "www.expopay.it";
 function renderPartners(partners, businessEnabled) {
   list.replaceChildren();
   for (const partner of partners) {
@@ -92,7 +93,7 @@ function renderPartners(partners, businessEnabled) {
     }
     list.append(row);
   }
-  summary.textContent = partners.length === 0 ? "Nessun partner registrato." : `${partners.length} partner in modalità test.`;
+  summary.textContent = partners.length === 0 ? "Nessun partner registrato." : `${partners.length} partner registrati.`;
 }
 
 async function refresh(clear = true) {
@@ -102,9 +103,15 @@ async function refresh(clear = true) {
   try {
     const data = await api();
     view(true);
+    liveMode = data.mode === "live";
+    byId("admin-mode").textContent = liveMode ? "Produzione" : "Ambiente di test";
+    byId("register-description").textContent = liveMode
+      ? "Crea un conto Stripe Express. L’attività completerà la verifica su Stripe."
+      : "Crea un conto Stripe Express in modalità test.";
+    byId("register-confirm").textContent = liveMode ? "Confermo la creazione del conto live" : "Confermo la creazione del conto di test";
     showPaymentPanel(data);
     if (!data.configured) {
-      summary.textContent = "Stripe non configurato. La chiave Stripe di test va aggiunta nelle variabili server.";
+      summary.textContent = "Configurazione Stripe ExpoPay incompleta.";
       list.replaceChildren();
       return;
     }
@@ -164,7 +171,7 @@ form.addEventListener("submit", async (event) => {
   try {
     const result = await api({ action: "create", name: input.get("name"), email: input.get("email"), confirmed: input.get("confirm") === "on" });
     form.reset();
-    notice(result.existing ? "Questo partner risulta già registrato." : "Partner registrato su Stripe in modalità test.");
+    notice(result.existing ? "Questo partner risulta già registrato." : "Partner registrato su Stripe.");
     await refresh(false);
   } catch (error) {
     if (error.status === 401) view(false);

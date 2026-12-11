@@ -5,7 +5,7 @@ export const liveSource = "expopay-klarna-live";
 export const liveSessionPattern = /^cs_live_[a-zA-Z0-9]{10,150}$/;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
-function stripePlatformConfig(env) {
+export function stripePlatformConfig(env) {
   if (env.VERCEL_ENV !== "production" ||
       !/^(?:rk|sk)_live_[A-Za-z0-9]+$/.test(env.EXPOPAY_STRIPE_SECRET_KEY || "") ||
       !accountPattern.test(env.EXPOPAY_LIVE_STRIPE_PLATFORM_ID || "")) return null;
@@ -30,18 +30,21 @@ export function liveCheckoutUrl(input, id) {
       !url.username && !url.password && ["/c/pay/"+id,"/pay/"+id].includes(url.pathname) ? url.href : null;
   } catch { return null; }
 }
-export function livePayment(session, bizId) {
-  if (session?.livemode !== true || session?.metadata?.source !== liveSource ||
+function parseLivePayment(session) {
+  if (session?.livemode !== true ||
       !liveSessionPattern.test(session.id) || session.currency !== "eur" ||
       !Array.isArray(session.payment_method_types) || session.payment_method_types.length !== 1 || session.payment_method_types[0] !== "klarna" ||
-      !/^[1-9][0-9]{0,9}$/.test(session.metadata.business_id || "") ||
-      (bizId !== undefined && session.metadata.business_id !== String(bizId)) ||
-      !accountPattern.test(session.metadata.partner_id || "") ||
+      !accountPattern.test(session.metadata?.partner_id || "") ||
       !Number.isSafeInteger(session.amount_total) || session.amount_total < 100 || session.amount_total > 450000) return null;
   return { id:session.id, amountCents:session.amount_total, description:String(session.metadata.description || "Pagamento ExpoPay").slice(0,120),
     merchant:String(session.metadata.merchant || "").slice(0,160),
-    status:session.payment_status==="paid" ? "paid" : session.status==="expired" ? "expired" : session.status==="open" ? "pending" : "processing",
-    link:liveOrigin+"/clienti?pagamento="+encodeURIComponent(session.id) };
+    status:session.payment_status==="paid" ? "paid" : session.status==="expired" ? "expired" : session.status==="open" ? "pending" : "processing" };
+}
+export function livePayment(session, bizId) {
+  if (session?.metadata?.source !== liveSource || !/^[1-9][0-9]{0,9}$/.test(session.metadata.business_id || "") ||
+      (bizId !== undefined && session.metadata.business_id !== String(bizId))) return null;
+  const payment = parseLivePayment(session);
+  return payment && {...payment, link:liveOrigin+"/clienti?pagamento="+encodeURIComponent(payment.id)};
 }
 export function paymentInput(body) {
   if (!body || body.confirmed !== true || !uuid.test(body.idempotency || "")) return null;
@@ -71,29 +74,53 @@ export async function eligibleConnect(stripe,cfg,accountId) {
   return await connectStatus(stripe,cfg,accountId)==="ready";
 }
 export async function makeLiveCheckout(stripe,cfg,{bizId,accountId,name,payment}) {
-  if(!/^[1-9][0-9]{0,9}$/.test(String(bizId))||!await eligibleConnect(stripe,cfg,accountId))return null;
+  const independent = cfg.live === true;
+  if ((!independent && !/^[1-9][0-9]{0,9}$/.test(String(bizId))) || !await eligibleConnect(stripe,cfg,accountId)) return null;
+  const source = independent ? "expopay-independent-klarna" : liveSource;
   const values=new URLSearchParams({
     mode:"payment",locale:"it",billing_address_collection:"required",
     "payment_method_types[0]":"klarna",
     "line_items[0][price_data][currency]":"eur",
     "line_items[0][price_data][product_data][name]":payment.description,
     "line_items[0][price_data][unit_amount]":String(payment.amount),"line_items[0][quantity]":"1",
-    client_reference_id:customerRef(payment.email),
-    "metadata[source]":liveSource,"metadata[business_id]":String(bizId),"metadata[partner_id]":accountId,
+    "metadata[source]":source,"metadata[partner_id]":accountId,
     "metadata[merchant]":name,"metadata[description]":payment.description,
-    "payment_intent_data[metadata][source]":liveSource,
-    "payment_intent_data[metadata][business_id]":String(bizId),
+    "payment_intent_data[metadata][source]":source,
     "payment_intent_data[metadata][partner_id]":accountId,
     "payment_intent_data[application_fee_amount]":String(feeCents(payment.amount)),
     "payment_intent_data[transfer_data][destination]":accountId,
-    success_url:liveOrigin+"/clienti?esito=ritorno&pagamento={CHECKOUT_SESSION_ID}",
-    cancel_url:liveOrigin+"/clienti?esito=annullato",
+    success_url:liveOrigin+(independent ? "/api/expopay-pay?esito=ritorno" : "/clienti?esito=ritorno&pagamento={CHECKOUT_SESSION_ID}"),
+    cancel_url:liveOrigin+(independent ? "/api/expopay-pay?esito=annullato" : "/clienti?esito=annullato"),
   });
+  if (!independent) {
+    values.set("client_reference_id", customerRef(payment.email));
+    values.set("metadata[business_id]", String(bizId));
+    values.set("payment_intent_data[metadata][business_id]", String(bizId));
+  }
   const result=await stripe("checkout/sessions",{
-    method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":"expopay-live-"+bizId+"-"+payment.idempotency},body:values
+    method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":(independent ? source+"-"+accountId : "expopay-live-"+bizId)+"-"+payment.idempotency},body:values
   });
+  if (independent) {
+    const order = independentPayment(result, accountId);
+    if (!order || order.amountCents !== payment.amount || !liveCheckoutUrl(result.url, result.id)) throw Error("unconfirmed_stripe_checkout");
+    return order;
+  }
   const order=livePayment(result,bizId);
   if(!order||order.amountCents!==payment.amount||result.client_reference_id!==customerRef(payment.email)||
      result.metadata.partner_id!==accountId||!liveCheckoutUrl(result.url,result.id))throw Error("unconfirmed_stripe_checkout");
   return order;
+}
+
+export function independentPayment(session, accountId) {
+  if (session?.metadata?.source !== "expopay-independent-klarna" || session.metadata.partner_id !== accountId) return null;
+  return parseLivePayment(session);
+}
+
+export function independentPaymentInput(body) {
+  const description = typeof body.description === "string" ? body.description.trim() : "";
+  const amount = body.amountCents;
+  if (body.confirmed !== true || !uuid.test(body.idempotency || "") ||
+      !Number.isSafeInteger(amount) || amount < 100 || amount > 450000 || feeCents(amount) >= amount ||
+      description.length < 2 || description.length > 120 || /[\u0000-\u001f\u007f]/.test(description)) return null;
+  return {amount, description, idempotency: body.idempotency};
 }
