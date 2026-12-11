@@ -41,6 +41,25 @@ function readSession(value,secret,now){
   }catch{return null;}
 }
 
+function readDestinations(raw, platform){
+  const byBusiness=new Map(), reserved=new Set();
+  if(raw==null||raw==="")return {byBusiness,reserved};
+  if(typeof raw!=="string"||raw.length>20000)return null;
+  try{
+    const rows=JSON.parse(raw);
+    if(!Array.isArray(rows)||rows.length>200)return null;
+    for(const row of rows){
+      if(!Array.isArray(row)||row.length!==2)return null;
+      const [id,account]=row;
+      if(!validId(id)||typeof account!=="string"||!/^acct_[a-zA-Z0-9]{5,64}$/.test(account)||
+         account===platform||byBusiness.has(id)||reserved.has(account))return null;
+      byBusiness.set(id,account);
+      reserved.add(account);
+    }
+    return {byBusiness,reserved};
+  }catch{return null;}
+}
+
 export function createSharedBusiness({env=process.env,request=globalThis.fetch,now=Date.now}={}){
   const upstream=(path,options={})=>request(backend+path,{...options,redirect:"error",signal:AbortSignal.timeout(6000),
     headers:{Accept:"application/json",...options.headers}});
@@ -52,23 +71,20 @@ export function createSharedBusiness({env=process.env,request=globalThis.fetch,n
     if(!r.ok)throw Error();
     return r.json();
   };
+  // Private overrides are only for merchants on a different Stripe platform.
+  // Never infer an account from the name, e-mail, browser input or the platform ID.
+  const mappings=readDestinations(env.EXPOPAY_CONNECT_DESTINATIONS,env.EXPOPAY_LIVE_STRIPE_PLATFORM_ID);
   async function resolveConnect(s,proof){
     const headers={Authorization:"Bearer "+proof};
-    const destination=await upstream("/api/portal/expopay/connect-destination",{headers});
-    if(destination.status!==404){
-      if(destination.status===401||destination.status===403)return {expired:true};
-      if(destination.status===410)return {reason:"mapping"};
-      if(destination.status===422){
-        const body=await destination.json();
-        return {reason:body?.error==="stripe_account_missing"?"missing":"mapping"};
-      }
-      if(!destination.ok)throw Error();
-      const row=await destination.json();
-      const accountId=row?.ok===true && row.businessId===s.id &&
-        typeof row.stripeAccountId==="string" && /^acct_[a-zA-Z0-9]{5,64}$/.test(row.stripeAccountId) ? row.stripeAccountId : null;
-      return accountId?{accountId}:{reason:"mapping"};
+    if(!mappings)return {reason:"configuration"};
+    const mapped=mappings.byBusiness.get(s.id);
+    if(mapped){
+      const identity=await upstream("/api/portal/me",{headers});
+      if([401,403,404].includes(identity.status))return {expired:true};
+      if(!identity.ok)throw Error();
+      const p=await identity.json();
+      return p?.ok===true && p.business?.id===s.id ? {accountId:mapped} : {expired:true};
     }
-    // Older releases returned 404 for this route. Keep their verified flow during rollout.
     const check=await upstream("/api/portal/stripe/summary?limit=1",{headers});
     if(check.status===401||check.status===403)return {expired:true};
     if(check.status===404)return {reason:"mapping"};
@@ -81,7 +97,7 @@ export function createSharedBusiness({env=process.env,request=globalThis.fetch,n
     }
     if(!check.ok)throw Error();
     const accountId=connectFromDavveroo(await check.json(),s.id);
-    return accountId?{accountId}:{reason:"mapping"};
+    return accountId&&!mappings.reserved.has(accountId)?{accountId}:{reason:"mapping"};
   }
   return async(req,res)=>{
     const secret=env.EXPOPAY_SHARED_BUSINESS_SECRET;
@@ -95,7 +111,8 @@ export function createSharedBusiness({env=process.env,request=globalThis.fetch,n
       const s=readSession(req.headers.cookie,secret,now);
       if(!s)return denied();
       const state=(available,reason)=>reply(res,200,{name:s.name,mode:available?"live":"shared",
-        paymentsEnabled:available,checkoutReady:available,...(reason?{reason}:{})});
+        paymentsEnabled:available,checkoutReady:available,...(reason?{reason}:{}),
+        ...(["missing","mapping","davveroo_not_visible","not_visible","stripe_incomplete","country"].includes(reason)?{businessId:s.id}:{})});
       if(!readiness)return state(false);
       const proof=unseal(secret,s);
       if(!proof)return denied();

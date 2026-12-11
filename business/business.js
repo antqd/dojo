@@ -59,10 +59,12 @@ async function refresh(){
         not_visible:"Il conto associato non risulta accessibile all’account Stripe di ExpoPay.",
         country:"Il conto Connect associato non è registrato in Italia.",
         stripe_incomplete:"Stripe vede il conto Connect, ma incassi, trasferimenti o accrediti non sono ancora tutti attivi.",
+        configuration:"La configurazione dei conti ExpoPay non è valida. Contatta l’amministratore.",
         unavailable:"Non siamo riusciti a verificare lo stato del conto. Riprova con Aggiorna stato.",
         verified_closed:"Il conto Connect è stato verificato. Gli incassi Klarna sono ancora disattivati.",
       };
-      byId("connection").textContent=explanations[p.reason]??"Hai effettuato l’accesso con DavverooPay. Gli incassi ExpoPay non sono ancora abilitati.";
+      const explanation=explanations[p.reason]??"Hai effettuato l’accesso con DavverooPay. Gli incassi ExpoPay non sono ancora abilitati.";
+      byId("connection").textContent=Number.isSafeInteger(p.businessId)?explanation+" ID attività DavverooPay: "+p.businessId+".":explanation;
       byId("connect").hidden=true;byId("factory").hidden=true;byId("history").hidden=true;return;
     }
     mode=p.mode==="live"?"live":"test";
