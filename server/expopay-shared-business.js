@@ -53,7 +53,23 @@ export function createSharedBusiness({env=process.env,request=globalThis.fetch,n
     return r.json();
   };
   async function resolveConnect(s,proof){
-    const check=await upstream("/api/portal/stripe/summary?limit=1",{headers:{Authorization:"Bearer "+proof}});
+    const headers={Authorization:"Bearer "+proof};
+    const destination=await upstream("/api/portal/expopay/connect-destination",{headers});
+    if(destination.status!==404){
+      if(destination.status===401||destination.status===403)return {expired:true};
+      if(destination.status===410)return {reason:"mapping"};
+      if(destination.status===422){
+        const body=await destination.json();
+        return {reason:body?.error==="stripe_account_missing"?"missing":"mapping"};
+      }
+      if(!destination.ok)throw Error();
+      const row=await destination.json();
+      const accountId=row?.ok===true && row.businessId===s.id &&
+        typeof row.stripeAccountId==="string" && /^acct_[a-zA-Z0-9]{5,64}$/.test(row.stripeAccountId) ? row.stripeAccountId : null;
+      return accountId?{accountId}:{reason:"mapping"};
+    }
+    // Older releases returned 404 for this route. Keep their verified flow during rollout.
+    const check=await upstream("/api/portal/stripe/summary?limit=1",{headers});
     if(check.status===401||check.status===403)return {expired:true};
     if(check.status===404)return {reason:"mapping"};
     if(check.status===422){

@@ -25,6 +25,10 @@ function fixtures(config={}){
     calls.push({url,options});
     if(url.endsWith("/token/login"))return json({ok:true,token:"header.payload.signature",business_id:bizId,owner_email:merchant.email});
     if(url.endsWith("/portal/me"))return json({ok:true,business:{id:bizId,name:"Attività Uno"}});
+    if(url.endsWith("/portal/expopay/connect-destination")){
+      assert.equal(options.headers.Authorization,"Bearer header.payload.signature");
+      return config.destination?json(config.destination,config.destinationStatus??200):json({},404);
+    }
     if(url.includes("/portal/stripe/summary")){
       assert.equal(options.headers.Authorization,"Bearer header.payload.signature");
       return json(config.summary??{ok:true,businessId:bizId,activities:[{id:bizId,stripeAccountId:accountId}]},config.summaryStatus??200);
@@ -134,4 +138,20 @@ test("il pannello distingue assenza di collegamento, accesso Stripe e stato non 
     assert.ok(!f.calls.some(x=>x.url.includes("/checkout/sessions")));
     assert.doesNotMatch(JSON.stringify(status),/acct_/);
   }
+});
+
+test("la mappatura autenticata non dipende dalla piattaforma Stripe DavverooPay",async()=>{
+  const f=fixtures({destination:{ok:true,businessId:42,stripeAccountId:ip},
+    summaryStatus:422,summary:{error:"stripe_connect_account_invalid"}});
+  const {cookie}=await call(f.business,merchant);
+  assert.equal((await call(f.business,null,cookie)).data.checkoutReady,true);
+  assert.equal((await call(f.business,payment,cookie)).status,201);
+  assert.ok(!f.calls.some(c=>c.url.includes("/portal/stripe/summary")));
+});
+test("una mappatura discordante non viene sostituita da fallback e non genera incassi",async()=>{
+  const f=fixtures({destination:{ok:true,businessId:43,stripeAccountId:ip}});
+  const {cookie}=await call(f.business,merchant);
+  assert.equal((await call(f.business,null,cookie)).data.reason,"mapping");
+  assert.equal((await call(f.business,payment,cookie)).status,422);
+  assert.ok(!f.calls.some(c=>c.url.includes("/portal/stripe/summary")||c.url.startsWith("https://api.stripe.com")));
 });
