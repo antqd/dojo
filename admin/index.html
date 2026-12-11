@@ -113,9 +113,26 @@
             <button id="copy-business-token" class="quiet" type="button">Copia codice</button>
           </div>
         </section>
+        <section id="business-password-link" class="invite" hidden>
+          <h3>Link di accesso con password</h3>
+          <p>Comunica all’esercente questo link e inviagli la password separatamente.</p>
+          <label class="sr-only" for="business-password-url">Link di accesso</label>
+          <input id="business-password-url" type="url" autocomplete="off" readonly>
+          <div class="row-actions"><button id="copy-password-link" class="quiet" type="button">Copia link di accesso</button></div>
+        </section>
+        <form id="business-password-form" class="invite" hidden>
+          <label for="business-password">Password attività</label>
+          <p id="business-password-help">Usa almeno 16 caratteri. Dopo il salvataggio potrai reimpostarla.</p>
+          <input id="business-password" type="password" minlength="16" maxlength="128" required autocomplete="new-password" aria-describedby="business-password-help">
+          <div class="row-actions">
+            <button type="button" class="quiet" id="cancel-password">Annulla</button>
+            <button type="submit" id="save-password">Salva password</button>
+          </div>
+        </form>
         <div class="dialog-actions" id="partner-actions" hidden>
           <button id="revoke-access" type="button" class="quiet">Revoca accesso</button>
-          <button id="issue-access" type="button">Genera codice attività</button>
+          <button id="issue-access" type="button" class="quiet">Genera codice attività</button>
+          <button id="set-password" type="button">Imposta password</button>
         </div>
       </dialog>
       <section id="payments-admin" class="card payment-card" aria-labelledby="payments-title" hidden>

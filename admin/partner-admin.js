@@ -43,6 +43,10 @@ const search = byId("partner-search");
 const statusFilter = byId("status-filter");
 const issueAccess = byId("issue-access");
 const revokeAccess = byId("revoke-access");
+const setPassword = byId("set-password");
+const passwordForm = byId("business-password-form");
+const passwordField = byId("business-password");
+const passwordUrl = byId("business-password-url");
 const inviteCode = byId("business-invite-token");
 const formatCount = new Intl.NumberFormat("it-IT");
 let partners = [];
@@ -115,6 +119,14 @@ function searchable(value) {
   return String(value || "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("it");
 }
 
+const accessLabel = partner => !businessEnabled ? "Non disponibile"
+  : partner.passwordUrl ? "Password impostata" : partner.accessEnabled ? "Codice emesso" : "Senza accesso";
+
+function closePasswordForm() {
+  passwordForm.reset();
+  passwordForm.hidden = true;
+}
+
 function renderPartners() {
   const active = partners.filter(partner => partner.status === "active").length;
   byId("total-count").textContent = directoryReady ? formatCount.format(partners.length) : "—";
@@ -133,8 +145,7 @@ function renderPartners() {
     addCell(row, partner.email, partner.phone);
     addCell(row, partner.id, "", {tag:"code",className:"connect-id"});
     row.insertCell().append(statusBadge(states[partner.status] || "Non disponibile", states[partner.status] ? partner.status : "off"));
-    const accessLabel = !businessEnabled ? "Non disponibile" : partner.accessEnabled ? "Codice emesso" : "Senza codice";
-    row.insertCell().append(statusBadge(accessLabel, partner.accessEnabled && businessEnabled ? "active" : "off"));
+    row.insertCell().append(statusBadge(accessLabel(partner), partner.accessEnabled && businessEnabled ? "active" : "off"));
     const button = document.createElement("button");
     button.type = "button";
     button.className = "quiet";
@@ -176,7 +187,7 @@ function renderPartnerDetails() {
     ["Telefono", partner.phone],
     ["ID Stripe Connect", partner.id],
     ["Stato Stripe", states[partner.status]],
-    ["Accesso attività", businessEnabled ? (partner.accessEnabled ? "Codice emesso" : "Senza codice") : "Non disponibile"],
+    ["Accesso attività", accessLabel(partner)],
   ];
   byId("partner-details").replaceChildren(...details.map(([label, value]) => {
     const item = document.createElement("div");
@@ -188,7 +199,13 @@ function renderPartnerDetails() {
     return item;
   }));
   byId("partner-actions").hidden = !businessEnabled;
-  issueAccess.textContent = partner.accessEnabled ? "Rigenera codice" : "Genera codice attività";
+  issueAccess.textContent = partner.accessEnabled && !partner.passwordUrl ? "Rigenera codice" : "Genera codice attività";
+  setPassword.textContent = partner.passwordUrl ? "Reimposta password" : "Imposta password";
+  passwordUrl.value = partner.passwordUrl || "";
+  byId("business-password-link").hidden = !businessEnabled || !partner.passwordUrl;
+  for (const control of [setPassword, passwordField, byId("save-password"), byId("cancel-password")]) {
+    control.disabled = accessWorking;
+  }
   revokeAccess.hidden = !partner.accessEnabled;
   issueAccess.disabled = accessWorking;
   revokeAccess.disabled = accessWorking;
@@ -197,30 +214,35 @@ function renderPartnerDetails() {
 function openPartner(partner) {
   selectedPartner = partner;
   clearInvite();
+  closePasswordForm();
   messageAt("partner-message");
   renderPartnerDetails();
   partnerDialog.showModal();
 }
 
-async function changeAccess(revoke) {
+async function changeAccess(action, password) {
   if (!selectedPartner || accessWorking) return;
+  const revoke = action === "revoke-business-access";
+  const savePassword = action === "set-business-password";
   if ((revoke || selectedPartner.accessEnabled) &&
       !window.confirm(revoke
-        ? "Revocare l’accesso per questo esercente? Il codice e le sessioni attive saranno invalidati."
-        : "Rigenerare il codice? Il codice precedente e le sessioni attive saranno invalidati.")) return;
+        ? "Revocare l’accesso per questo esercente? Le credenziali e le sessioni attive saranno invalidate."
+        : "Sostituire le credenziali di questo esercente? Le credenziali precedenti e le sessioni attive saranno invalidate.")) return;
   clearInvite();
   messageAt("partner-message");
   accessWorking = true;
   renderPartnerDetails();
   try {
-    const result = await api({ action: revoke ? "revoke-business-access" : "issue-business-access",
-      partnerId: selectedPartner.id, confirmed: true });
+    const result = await api({action, partnerId:selectedPartner.id, confirmed:true, ...(savePassword && {password})});
     selectedPartner.accessEnabled = !revoke;
-    if (!revoke) {
+    selectedPartner.passwordUrl = savePassword ? result.url : "";
+    if (!revoke && !savePassword) {
       inviteCode.value = result.token;
       byId("business-invite").hidden = false;
     }
-    messageAt("partner-message", revoke ? "Accesso revocato." : "Codice generato. Nessuna email inviata.");
+    closePasswordForm();
+    messageAt("partner-message", revoke ? "Accesso revocato."
+      : savePassword ? "Password impostata. Puoi copiare il link di accesso." : "Codice generato. Nessuna email inviata.");
     renderPartners();
   } catch (error) {
     if (error.status === 401) {
@@ -242,7 +264,11 @@ for (const button of document.querySelectorAll("[data-close]")) {
   });
 }
 partnerDialog.addEventListener("cancel", event => { if (accessWorking) event.preventDefault(); });
-partnerDialog.addEventListener("close", clearInvite);
+partnerDialog.addEventListener("close", () => {
+  clearInvite();
+  closePasswordForm();
+  passwordUrl.value = "";
+});
 registerDialog.addEventListener("cancel", event => { if (fields.disabled) event.preventDefault(); });
 newPartner.addEventListener("click", openRegistration);
 search.addEventListener("input", renderPartners);
@@ -253,8 +279,30 @@ byId("empty-action").addEventListener("click", () => {
   renderPartners();
   search.focus();
 });
-issueAccess.addEventListener("click", () => void changeAccess(false));
-revokeAccess.addEventListener("click", () => void changeAccess(true));
+issueAccess.addEventListener("click", () => void changeAccess("issue-business-access"));
+revokeAccess.addEventListener("click", () => void changeAccess("revoke-business-access"));
+setPassword.addEventListener("click", () => {
+  messageAt("partner-message");
+  passwordForm.hidden = false;
+  passwordField.focus();
+});
+byId("cancel-password").addEventListener("click", () => {
+  closePasswordForm();
+  setPassword.focus();
+});
+passwordForm.addEventListener("submit", event => {
+  event.preventDefault();
+  void changeAccess("set-business-password", passwordField.value);
+});
+byId("copy-password-link").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(passwordUrl.value);
+    messageAt("partner-message", "Link di accesso copiato.");
+  } catch {
+    passwordUrl.select();
+    messageAt("partner-message", "Link selezionato. Copialo dal campo.");
+  }
+});
 byId("show-business-token").addEventListener("click", event => {
   inviteCode.type = inviteCode.type === "password" ? "text" : "password";
   event.currentTarget.textContent = inviteCode.type === "password" ? "Mostra codice" : "Nascondi codice";
@@ -358,7 +406,7 @@ form.addEventListener("submit", async (event) => {
       }
       openPartner(partner);
       if (businessEnabled && !partner.accessEnabled) {
-        messageAt("partner-message", "Genera il codice attività per consentire il primo accesso dell’esercente.");
+        messageAt("partner-message", "Imposta una password o genera un codice per il primo accesso dell’esercente.");
       }
     }
   } catch (error) {

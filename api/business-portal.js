@@ -1,7 +1,7 @@
 import { connectStatus, independentPayment, independentPaymentInput, makeLiveCheckout } from "../server/expopay-klarna-live.js";
 import { paymentLink } from "../server/expopay-payment-link.js";
 import { createSharedBusiness } from "../server/expopay-shared-business.js";
-import { businessConfig, businessCookie, checkAccess, identifyToken, inspectSession, isPartner, makeSession, sessionMatches, ttl } from "../server/expopay-business.js";
+import { businessConfig, businessCookie, checkAccess, checkBusinessPassword, identifyToken, inspectSession, isPartner, makeSession, passwordAccountId, sessionMatches, ttl, validBusinessPassword } from "../server/expopay-business.js";
 import { asPayment, feeCents, makeKlarnaSession, normalizedEmail, validEmail } from "../server/expopay-klarna.js";
 
 const json = (res, status, value) => {
@@ -46,16 +46,23 @@ export function createBusinessPortal({env=process.env, request=globalThis.fetch,
       } catch {return json(res,400,{error:"Richiesta non valida."});}
       if(body.action==="logout"){res.setHeader("Set-Cookie",businessCookie(cfg,"",0));return json(res,200,{ok:true});}
     }
-    const denied=()=>json(res,401,{error:"Email o codice attività non validi, oppure sessione scaduta."});
+    const denied=()=>json(res,401,{error:"Credenziali attività non valide o sessione scaduta."});
     try{
       const stripeAccount = (path, options) => stripe(cfg.key, path, options);
       const confirmedPlatform = async () => !cfg.live || (await stripeAccount("account")).id === cfg.platform;
       if(body?.action==="login"){
-        const email=normalizedEmail(body.email), code=identifyToken(body.token);
-        if(!validEmail(email)||!code) return denied();
+        const email = normalizedEmail(body.email);
+        const passwordLogin = body.accessLink !== undefined;
+        const code = passwordLogin ? null : identifyToken(body.token);
+        const accountId = passwordLogin ? passwordAccountId(cfg, body.accessLink) : code?.[1];
+        if (!validEmail(email) || !accountId || (passwordLogin && !validBusinessPassword(body.password))) return denied();
         if (!await confirmedPlatform()) return json(res, 503, {error:"Stripe non ha confermato la piattaforma ExpoPay."});
-        const account=await stripe(cfg.key,"accounts/"+code[1]);
-        if(!isPartner(account,code[1],cfg) || !checkAccess(cfg,account,email,code[2])) return denied();
+        const account = await stripeAccount("accounts/" + accountId);
+        if (!isPartner(account, accountId, cfg)) return denied();
+        const accepted = passwordLogin
+          ? await checkBusinessPassword(cfg, account, email, body.password)
+          : checkAccess(cfg, account, email, code[2]);
+        if (!accepted) return denied();
         res.setHeader("Set-Cookie",businessCookie(cfg,makeSession(cfg,account,now),ttl));
         return json(res,200,{ok:true});
       }
@@ -91,8 +98,8 @@ export function createBusinessPortal({env=process.env, request=globalThis.fetch,
       }
       if(req.method==="GET") return json(res,200,{name,checkoutReady:ready(account),paymentsEnabled:cfg.payments});
       if(body.action==="onboard"){
-        const r=await stripe(cfg.key,"account_links",form({account:session.id,type:"account_onboarding",
-          refresh_url:cfg.origin+"/business?stripe=refresh",return_url:cfg.origin+"/business?stripe=return"}));
+        const r = await stripeAccount("account_links", form({account:session.id, type:"account_onboarding",
+          refresh_url:cfg.origin+"/business?stripe=refresh", return_url:cfg.origin+"/business?stripe=return"}));
         const url=linkedUrl(r?.url);
         return url?json(res,200,{url}):json(res,502,{error:"Link Stripe non disponibile."});
       }

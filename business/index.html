@@ -14,13 +14,13 @@
   </header>
   <main>
     <div class="heading"><p class="eyebrow">Area riservata</p><h1>Area attività</h1>
-      <p>Accedi con l’email e il codice che hai ricevuto per la tua attività.</p></div>
+      <p id="access-help">Accedi con email e codice attività. Se hai una password, apri il link ricevuto dall’amministratore.</p></div>
     <p class="notice" role="status" id="notice" hidden></p>
     <section class="card narrow" id="access" hidden>
       <h2>Accedi alla tua attività</h2>
       <form id="login">
         <label for="email">Email attività</label><input id="email" name="email" type="email" maxlength="254" autocomplete="username" required>
-        <label for="token">Codice attività</label><input id="token" name="token" type="password" maxlength="180" autocomplete="current-password" required>
+        <label for="token" id="token-label">Codice attività</label><input id="token" name="token" type="password" maxlength="180" autocomplete="current-password" required>
         <button type="submit">Accedi</button>
       </form>
     </section>

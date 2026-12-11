@@ -7,6 +7,12 @@ const euro=new Intl.NumberFormat("it-IT",{style:"currency",currency:"EUR"});
 const labels={pending:"In attesa",processing:"In elaborazione",expired:"Scaduto",paid:"Pagato"};
 let requestId=null, lastPayload=null, mode="test";
 const publicSite=location.hostname==="www.expopay.it";
+const accessLink = new URLSearchParams(location.hash.slice(1)).get("accesso");
+if (accessLink !== null) {
+  byId("access-help").textContent = "Accedi con l’email attività e la password che hai ricevuto.";
+  byId("token-label").textContent = "Password";
+  byId("token").maxLength = 128;
+}
 byId("environment-badge").textContent=publicSite?"ExpoPay":"Ambiente di test";
 function note(message="",error=false){
   const n=byId("notice");n.hidden=!message;n.textContent=message;n.classList.toggle("error",error);
@@ -100,7 +106,9 @@ async function withButton(button,fn){button.disabled=true;note();try{await fn();
 login.addEventListener("submit",e=>{
   e.preventDefault();const data=new FormData(login);
   void withButton(login.querySelector("button"),async()=>{
-    await api({action:"login",email:data.get("email"),token:data.get("token").trim()});login.reset();await refresh(true);
+    const credential = String(data.get("token"));
+    const access = accessLink === null ? {token:credential.trim()} : {accessLink, password:credential};
+    await api({action:"login",email:data.get("email"),...access});login.reset();await refresh(true);
   });
 });
 byId("leave").addEventListener("click",e=>void withButton(e.currentTarget,async()=>{await api({action:"logout"});signedIn(false);}));

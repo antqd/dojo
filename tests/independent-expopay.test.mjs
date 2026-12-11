@@ -90,6 +90,36 @@ test("un admin registra un conto indipendente e l’attività crea un link Klarn
   const blocked = await call(pay,{url});
   assert.equal(blocked.status,409);
   assert.equal(blocked.location,undefined);
-  await call(admin,{cookie:adminLogin.cookie,body:{action:"revoke-business-access",partnerId:accountId,confirmed:true}});
+  const password = "Password-esercente-fixture-25";
+  const setPassword = {action:"set-business-password", partnerId:accountId, confirmed:true, password};
+  assert.equal((await call(admin,{body:setPassword})).status,401);
+  assert.equal((await call(admin,{cookie:adminLogin.cookie,body:{...setPassword,password:"troppo-corta"}})).status,400);
+  const credentials = await call(admin,{cookie:adminLogin.cookie,body:setPassword});
+  assert.equal(credentials.status,200);
+  assert.doesNotMatch(JSON.stringify(credentials.data),new RegExp(password));
+  assert.match(account.metadata.expopay_business_access_v1,/^scrypt-v1:[0-9a-f]{32}:[0-9a-f]{64}$/);
+  const registry = await call(admin,{cookie:adminLogin.cookie});
+  assert.equal(registry.data.partners[0].passwordUrl,credentials.data.url);
+  assert.doesNotMatch(JSON.stringify(registry.data),/scrypt-v1/);
+
   assert.equal((await call(business,{cookie})).status,401);
+  assert.equal((await call(business,{body:{action:"login",email,token:invitation.data.token}})).status,401);
+  assert.equal((await call(business,{body:{action:"login",email,password}})).status,401);
+  const accessLink = new URLSearchParams(new URL(credentials.data.url).hash.slice(1)).get("accesso");
+  const passwordLogin = {action:"login",email,accessLink,password};
+  assert.equal((await call(business,{body:{...passwordLogin,accessLink:accessLink+"0"}})).status,401);
+  assert.equal((await call(business,{body:{...passwordLogin,email:"other@example.test"}})).status,401);
+  assert.equal((await call(business,{body:{...passwordLogin,password:password+"0"}})).status,401);
+  const passwordSession = await call(business,{body:passwordLogin});
+  assert.equal(passwordSession.status,200);
+  assert.equal((await call(business,{cookie:passwordSession.cookie})).status,200);
+
+  const changedPassword = password + "-nuova";
+  assert.equal((await call(admin,{cookie:adminLogin.cookie,body:{...setPassword,password:changedPassword}})).status,200);
+  assert.equal((await call(business,{cookie:passwordSession.cookie})).status,401);
+  const updatedSession = await call(business,{body:{...passwordLogin,password:changedPassword}});
+  assert.equal(updatedSession.status,200);
+  await call(admin,{cookie:adminLogin.cookie,body:{action:"revoke-business-access",partnerId:accountId,confirmed:true}});
+  assert.equal((await call(business,{cookie:updatedSession.cookie})).status,401);
+  assert.equal((await call(business,{body:{...passwordLogin,password:changedPassword}})).status,401);
 });

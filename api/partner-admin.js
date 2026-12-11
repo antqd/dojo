@@ -1,4 +1,4 @@
-import { businessConfig, createAccess, digestField, isPartner } from "../server/expopay-business.js";
+import { businessConfig, createAccess, createPasswordDigest, credentialMode, digestField, isPartner, passwordLoginLink, validBusinessPassword } from "../server/expopay-business.js";
 import { Buffer } from "node:buffer";
 import process from "node:process";
 import { accountPattern, asPayment, feeCents, makeKlarnaSession, normalizedEmail, stripeKey, validEmail } from "../server/expopay-klarna.js";
@@ -57,7 +57,8 @@ function response(res, status, body) {
 }
 
 const partnerKey = (email) => sha(source + ":" + email).toString("hex");
-function partnerSummary(account) {
+function partnerSummary(account, access) {
+  const accessMode = credentialMode(account);
   const checkoutReady = account.charges_enabled === true && account.capabilities?.transfers === "active";
   return {
     id: account.id,
@@ -66,7 +67,10 @@ function partnerSummary(account) {
     country: account.country || "",
     city: account.metadata?.expopay_partner_city || "",
     phone: account.metadata?.expopay_partner_phone || "",
-    accessEnabled: /^[a-f0-9]{64}$/.test(account.metadata?.[digestField] || ""),
+    accessEnabled: accessMode !== null,
+    ...(accessMode === "password" && access && isPartner(account, account.id, access) && {
+      passwordUrl: passwordLoginLink(access, account.id),
+    }),
     checkoutReady,
     status: checkoutReady && account.payouts_enabled === true ? "active" : account.details_submitted ? "verification" : "pending",
   };
@@ -156,7 +160,7 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
       }
       if (req.method === "GET") {
         const partners = await listPartners(request, cfg.stripeKey, marker);
-        return response(res, 200, { configured: true, mode: cfg.live ? "live" : "test", checkoutEnabled: cfg.checkoutEnabled, businessEnabled: !!businessConfig(env), partners: partners.map(partnerSummary) });
+        return response(res, 200, { configured: true, mode: cfg.live ? "live" : "test", checkoutEnabled: cfg.checkoutEnabled, businessEnabled: !!businessConfig(env), partners: partners.map(account => partnerSummary(account, businessConfig(env))) });
       }
       if (["create-payment", "list-payments"].includes(body.action)) {
         if (!cfg.checkoutEnabled) return response(res, 503, { error: "Configura l’area clienti sullo stesso dominio dell’admin." });
@@ -179,24 +183,31 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
           ? response(res, 201, { payment })
           : response(res, 422, { error: "Il conto Connect del partner non è abilitato a ricevere questo pagamento." });
       }
-      if (["issue-business-access", "revoke-business-access"].includes(body.action)) {
+      if (["issue-business-access", "set-business-password", "revoke-business-access"].includes(body.action)) {
         const access = businessConfig(env);
         if (!access) return response(res, 503, { error: "Area attività non configurata in questa anteprima." });
         if (!accountPattern.test(body.partnerId || "") || body.confirmed !== true) return response(res, 400, { error: "Seleziona il partner e conferma." });
+        const setPassword = body.action === "set-business-password";
+        if (setPassword && !validBusinessPassword(body.password)) {
+          return response(res, 400, { error: "Usa una password da 16 a 128 caratteri." });
+        }
         const path = "accounts/" + body.partnerId;
         const account = await stripeFetch(request, access.key, path);
         if (!isPartner(account, body.partnerId, access)) return response(res, 404, { error: "Partner ExpoPay non trovato." });
         const revoke = body.action === "revoke-business-access";
-        const issued = revoke ? null : createAccess(access, account);
-        if (!revoke && !issued) return response(res, 422, { error: "Verifica l’email del partner su Stripe." });
+        const issued = revoke || setPassword ? null : createAccess(access, account);
+        const digest = setPassword ? await createPasswordDigest(access, account, body.password) : issued?.digest;
+        if (!revoke && !digest) return response(res, 422, { error: "Verifica l’email del partner su Stripe." });
         const updated = await stripeFetch(request, access.key, path, {
           method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({ ["metadata[" + digestField + "]"]: issued?.digest || "" }),
+          body: new URLSearchParams({ ["metadata[" + digestField + "]"]: digest || "" }),
         });
-        if (!isPartner(updated, body.partnerId, access) || String(updated.metadata[digestField] ?? "") !== (issued?.digest || "")) {
+        if (!isPartner(updated, body.partnerId, access) || String(updated.metadata[digestField] ?? "") !== (digest || "")) {
           throw Error("unconfirmed_metadata_update");
         }
-        return response(res, 200, revoke ? { ok: true } : { email: issued.email, token: issued.token, url: cfg.origin + "/business" });
+        if (revoke) return response(res, 200, { ok:true });
+        if (setPassword) return response(res, 200, { url:passwordLoginLink(access, account.id) });
+        return response(res, 200, { email:issued.email, token:issued.token, url:cfg.origin + "/business" });
       }
       if (body.action !== "create") return response(res, 400, { error: "Azione non valida." });
       const name = typeof body.name === "string" ? body.name.trim() : "";
@@ -216,7 +227,7 @@ export function createPartnerAdmin({ env = process.env, request = globalThis.fet
       const key = partnerKey(email);
       const current = await listPartners(request, cfg.stripeKey, marker);
       const existing = current.find((account) => account.metadata?.expopay_partner_key === key);
-      if (existing) return response(res, 200, { partner: partnerSummary(existing), existing: true });
+      if (existing) return response(res, 200, { partner: partnerSummary(existing, businessConfig(env)), existing: true });
 
       const form = new URLSearchParams({
         type: "express",
