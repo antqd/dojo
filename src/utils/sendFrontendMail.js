@@ -1,20 +1,8 @@
-export async function sendFrontendMail({
-  recipients,
-  subject,
-  body,
-  data,
-  senderName = "Comparazione AI",
-}) {
+export async function sendFrontendMail({ body, data }) {
   const res = await fetch("https://api.davveroo.it/api/send-frontend-mail", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      recipients,
-      subject,
-      body,
-      data,
-      sender_name: senderName,
-    }),
+    body: JSON.stringify({ body, data }),
   });
 
   const json = await res.json();

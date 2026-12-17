@@ -80,7 +80,6 @@ export default function ComparazioneEstrattoAI() {
     commissioni_attuali: 0,
     media_attuale: 0,
   });
-  const [recipientInput, setRecipientInput] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [sendStatus, setSendStatus] = useState(null);
   const [sendError, setSendError] = useState("");
@@ -179,14 +178,6 @@ export default function ComparazioneEstrattoAI() {
     }));
   };
 
-  const parseRecipients = (input) =>
-    [...new Set(
-      input
-        .split(/[\n,;]+/)
-        .map((item) => item.trim())
-        .filter(Boolean)
-    )];
-
   const handleAnalyzeStatementWithAi = async () => {
     if (!statementFile) {
       alert("Carica prima un estratto conto PDF.");
@@ -227,13 +218,6 @@ export default function ComparazioneEstrattoAI() {
   };
 
   const handleSendReport = async () => {
-    const recipients = parseRecipients(recipientInput);
-
-    if (!recipients.length) {
-      alert("Inserisci almeno un destinatario.");
-      return;
-    }
-
     if (!aiResult.trim()) {
       alert("Esegui prima la comparazione AI.");
       return;
@@ -246,11 +230,8 @@ export default function ComparazioneEstrattoAI() {
 
       const reportText = schemaToReportText(editableSchema);
       const data = await sendFrontendMail({
-        recipients,
-        subject: "Report comparazione estratto conto AI",
         body: reportText,
         data: editableSchema,
-        senderName: "Comparazione AI",
       });
 
       setSendStatus(data);
@@ -279,7 +260,7 @@ export default function ComparazioneEstrattoAI() {
           </div>
           <div className="rounded-lg border border-emerald-100 bg-emerald-50 p-4">
             <p className="text-xs font-semibold text-emerald-700">STEP 3</p>
-            <p className="text-sm text-emerald-900 mt-1">Invia il report ai destinatari</p>
+            <p className="text-sm text-emerald-900 mt-1">Invia il report al back office</p>
           </div>
         </div>
 
@@ -359,14 +340,8 @@ export default function ComparazioneEstrattoAI() {
               <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 space-y-3">
                 <h3 className="font-semibold text-emerald-900">Invio report</h3>
                 <p className="text-sm text-emerald-800">
-                  Inserisci i destinatari (separati da virgola o nuova riga).
+                  Il report viene inviato al back office.
                 </p>
-                <textarea
-                  value={recipientInput}
-                  onChange={(e) => setRecipientInput(e.target.value)}
-                  placeholder="esempio@azienda.it, amministrazione@azienda.it"
-                  className="w-full px-3 py-2 border border-emerald-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-sm sm:text-base h-24 resize-none"
-                />
                 <button
                   type="button"
                   onClick={handleSendReport}
@@ -387,7 +362,7 @@ export default function ComparazioneEstrattoAI() {
                     </p>
                     {sendStatus.fixedRecipient && (
                       <p>
-                        Destinatario fisso: <strong>{sendStatus.fixedRecipient}</strong>
+                        Back office: <strong>{sendStatus.fixedRecipient}</strong>
                       </p>
                     )}
                     {sendStatus.failed?.length > 0 && (
