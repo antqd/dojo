@@ -12,6 +12,7 @@ import FormParterManager from "./pages/FormParterManager.jsx";
 import CompilerAdesione from "./pages/CompilerAdesione.jsx";
 import ComparazioneEstrattoAI from "./pages/ComparazioneEstrattoAI.jsx";
 import MandatoForm from "./pages/MandatoForm.jsx";
+import ExpoRoo from "./components/ExpoRoo.jsx";
 
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>
@@ -36,6 +37,7 @@ createRoot(document.getElementById("root")).render(
           element={<div style={{ padding: 24 }}>Pagina non trovata</div>}
         />
       </Routes>
+      <ExpoRoo />
     </BrowserRouter>
   </React.StrictMode>
 );
